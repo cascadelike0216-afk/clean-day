@@ -1,8 +1,8 @@
-"""Behavior checks for deep-clean; operates only in temporary directories.
+"""Behavior checks for clean-day; operates only in temporary directories.
 
 Run from the exported repository with:
     python3 -m unittest discover -s tests -v
-Or set CLEANUP_SKILL_ROOT to an installed deep-clean directory.
+Or set CLEANUP_SKILL_ROOT to an installed clean-day directory.
 """
 
 import hashlib
@@ -22,10 +22,10 @@ def locate_skill():
     if configured:
         return Path(configured).resolve()
     for parent in Path(__file__).resolve().parents:
-        for candidate in (parent, parent / "skills" / "deep-clean"):
+        for candidate in (parent, parent / "skills" / "clean-day"):
             if (candidate / "scripts" / "bag.py").is_file():
                 return candidate
-    raise RuntimeError("Set CLEANUP_SKILL_ROOT to the deep-clean directory")
+    raise RuntimeError("Set CLEANUP_SKILL_ROOT to the clean-day directory")
 
 
 SKILL = locate_skill()
@@ -49,9 +49,9 @@ def snapshot(root):
     return result
 
 
-class DeepCleanScripts(unittest.TestCase):
+class CleanDayScripts(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="deep-clean-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="clean-day-test-")
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
         self.root = self.base / "target"
@@ -388,7 +388,7 @@ class DeepCleanScripts(unittest.TestCase):
         script_dir = str(SKILL / "scripts")
         sys.path.insert(0, script_dir)
         self.addCleanup(lambda: sys.path.remove(script_dir))
-        spec = importlib.util.spec_from_file_location("deep_clean_bag_under_test", SKILL / "scripts" / "bag.py")
+        spec = importlib.util.spec_from_file_location("clean_day_bag_under_test", SKILL / "scripts" / "bag.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module

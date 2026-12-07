@@ -1,4 +1,0 @@
-interface:
-  display_name: "대청소 · deep-clean"
-  short_description: "쌓인 자료를 읽고 쓸 만한 내용을 건져 복구 가능하게 정리"
-  default_prompt: "$deep-clean 쌓인 자료를 먼저 읽기 전용으로 진단하고, 건져 둘 내용과 분리수거 계획을 보여 주세요."

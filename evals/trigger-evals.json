@@ -1,50 +1,50 @@
 {
   "schema_version": 1,
-  "purpose": "Route folder-scale material triage to deep-clean. Evaluate without showing expected_skill to the agent.",
+  "purpose": "Route folder-scale material triage to clean-day. Evaluate without showing expected_skill to the agent. Conversation-context pruning belongs to the independent clean-after skill and must not trigger clean-day.",
   "cases": [
     {
-      "id": "sweep-01",
-      "prompt": "compact 전에 이 대화에서 이미 폐기한 추측부터 빼고 지금 쓸 맥락만 골라 줘.",
+      "id": "clean-after-01",
+      "prompt": "작업 한 덩어리 끝났어. 뒷정리하자 — compact 전에 이 대화에서 이미 폐기한 추측부터 빼고 지금 쓸 맥락만 이어가기 블록으로 골라 줘.",
       "expected_skill": null,
-      "suggested_alternative": "sweep"
+      "suggested_alternative": "clean-after"
     },
     {
-      "id": "sweep-02",
-      "prompt": "최신 계획서와 대화의 결정을 맞춰서 지금 필요한 맥락과 더는 가져가지 않을 내용을 정리해 줘.",
+      "id": "clean-after-02",
+      "prompt": "최신 계획서와 대화의 결정을 맞춰서 맥락 뒷정리해 줘. 지금 필요한 내용과 더는 가져가지 않을 내용을 구분해 줘.",
       "expected_skill": null,
-      "suggested_alternative": "sweep"
+      "suggested_alternative": "clean-after"
     },
     {
-      "id": "sweep-03",
-      "prompt": "이번 세션에 중복 로그와 옛 계산이 섞였어. 관련 결과 파일도 확인해서 이어갈 것과 제외할 이유를 골라 줘.",
+      "id": "clean-after-03",
+      "prompt": "이번 세션에 중복 로그와 옛 계산이 섞였어. 작업 끝난 뒤 정리로 관련 결과 파일도 대조해서 이어갈 것과 제외할 이유를 장부로 남겨 줘.",
       "expected_skill": null,
-      "suggested_alternative": "sweep"
+      "suggested_alternative": "clean-after"
     },
     {
-      "id": "sweep-04",
-      "prompt": "Before compact, prune obsolete assumptions from this conversation, cross-check the linked files, and keep an exclusion ledger.",
+      "id": "clean-after-04",
+      "prompt": "Let's clean after this milestone: clean up context, prune conversation before compact by cross-checking the linked files, and keep an exclusion ledger.",
       "expected_skill": null,
-      "suggested_alternative": "sweep"
+      "suggested_alternative": "clean-after"
     },
     {
-      "id": "deep-clean-01",
-      "prompt": "AI 보고서가 이 폴더에 너무 쌓였어. 직접 읽고 건질 내용과 버려도 되는 후보부터 보여 줘.",
-      "expected_skill": "deep-clean"
+      "id": "clean-day-01",
+      "prompt": "AI 보고서가 이 폴더에 너무 쌓였어. 날 잡고 정리해야겠는데 직접 읽고 건질 내용과 버려도 되는 후보부터 보여 줘.",
+      "expected_skill": "clean-day"
     },
     {
-      "id": "deep-clean-02",
-      "prompt": "프로젝트 문서 대청소하자. 고유 정보는 통합하고 나머지는 원복 가능한 봉투로 정리할 계획을 만들어 줘.",
-      "expected_skill": "deep-clean"
+      "id": "clean-day-02",
+      "prompt": "프로젝트 자료 대청소하자. 고유 정보는 통합하고 나머지는 원복 가능한 분리수거 봉투로 정리할 계획을 만들어 줘.",
+      "expected_skill": "clean-day"
     },
     {
-      "id": "deep-clean-03",
-      "prompt": "notes 폴더의 오래된 모델링과 새 결과를 비교해서 유지·통합·보관·제거 후보로 나눠 줘. 아직 파일을 옮기진 마.",
-      "expected_skill": "deep-clean"
+      "id": "clean-day-03",
+      "prompt": "notes 폴더에 쌓인 AI 산출물을 읽고 유지·통합·보관·제거 후보로 나눠 줘. 아직 파일을 옮기진 마.",
+      "expected_skill": "clean-day"
     },
     {
-      "id": "deep-clean-04",
-      "prompt": "Audit this folder of generated reports, salvage useful findings, and propose reversible cleanup bags before changing anything.",
-      "expected_skill": "deep-clean"
+      "id": "clean-day-04",
+      "prompt": "Time for a clean day — do an AI document declutter of this folder, salvage useful findings, and propose a reversible folder cleanup before changing anything.",
+      "expected_skill": "clean-day"
     },
     {
       "id": "negative-01",
