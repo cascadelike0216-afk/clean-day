@@ -39,7 +39,7 @@ def inventory(target: str) -> dict:
     def unreadable_name(rel):
         if shown(rel) == rel:
             return False
-        result['errors'].append({'path': shown(rel), 'error': 'Name is not valid UTF-8; rename it to include it'})
+        result['errors'].append({'path': shown(rel), 'error': 'Name is not valid UTF-8; left out of the inventory'})
         return True
 
     def skip(path, rel, name):

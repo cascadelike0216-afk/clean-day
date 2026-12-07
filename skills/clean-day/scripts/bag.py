@@ -345,7 +345,8 @@ def _restore_preflight(root: Path, data: dict) -> tuple[list, list, list, list]:
         elif has_dst:
             digest, info, _ = file_data(dst)
             if digest != entry['sha256']:
-                raise Invalid(f'Hash mismatch; nothing restored: {entry["src"]}')
+                raise Invalid('Hash mismatch; nothing restored. The copy in the bag was changed after the move: '
+                              f'{entry["dst"]}')
             if info.st_dev != root.stat().st_dev:
                 raise Invalid('Cross-filesystem restoration is not supported')
             actions.append((entry, src, dst))
@@ -411,6 +412,7 @@ def main(argv=None) -> int:
                 print(f"Not restored: {len(result['missing'])} missing, "
                       f"{len(result['changed_at_original'])} changed at the original path; see the JSON output", file=sys.stderr)
         else:
+            _check_move_support()  # Before reading the plan, so no plan error can hide an unsupported system.
             result = execute_plan(load_plan(args.plan), apply=args.apply)
         emit(result)
         return 0

@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import sys
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 PROTECTED = {'.git', 'node_modules', '.venv', 'venv', '__pycache__', '_cleanup-bags'}
@@ -67,6 +68,17 @@ def root_path(value: str, *, absolute: bool = True) -> Path:
     return p
 
 
+def _lookalike(path: Path) -> str:
+    """A retyped name can look identical yet differ in Unicode form (decomposed Hangul from macOS)."""
+    try:
+        wanted = unicodedata.normalize('NFC', path.name)
+        twin = any(unicodedata.normalize('NFC', name) == wanted for name in os.listdir(path.parent))
+    except OSError:
+        twin = False
+    return ('; a name that looks the same exists in another Unicode form: '
+            'take the path string from the inventory instead of retyping it') if twin else ''
+
+
 def checked_path(root: Path, rel: str, *, protected: bool = True,
                  allow_missing: bool = False, hidden: bool = True) -> Path:
     relative(rel, protected=protected, hidden=hidden)
@@ -78,7 +90,7 @@ def checked_path(root: Path, rel: str, *, protected: bool = True,
         except FileNotFoundError:
             if allow_missing:
                 continue
-            raise Invalid(f'Missing path: {rel}') from None
+            raise Invalid(f'Missing path: {rel}{_lookalike(current)}') from None
         if is_link(st):
             raise Invalid(f'Symlinks are not supported: {rel}')
         if i < len(PurePosixPath(rel).parts) - 1 and not stat.S_ISDIR(st.st_mode):

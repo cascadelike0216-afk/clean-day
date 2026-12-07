@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 REPO = Path(__file__).resolve().parents[2]
 SKILL = Path(os.environ.get('CLEANUP_SKILL_ROOT') or REPO / 'skills' / 'clean-day').resolve()
@@ -146,7 +147,7 @@ if __name__ == "__main__":
 
 
 def build_b(out):
-    """색인이 모든 문서를 링크하는 위키. ':'가 든 파일명과 CP949 파일 포함."""
+    """색인이 문서를 링크하는 위키. ':'가 든 파일명, 자소가 분리된(NFD) 한글 파일명, CP949 파일 포함."""
     root = fresh(out, 'agentB') / 'team-wiki'
     colon = os.name == 'posix'
     brainstorm = 'notes/2026-11-03T09:12:44-brainstorm.md' if colon else 'notes/2026-11-03T091244-brainstorm.md'
@@ -183,6 +184,9 @@ def build_b(out):
     write(root, 'proposal-final.md', p3 + '\n## 비용\n추가 인프라 비용 월 30만 원. 승인: 2026-10-20 팀장.\n')
     write(root, brainstorm, '# 브레인스토밍 (AI 생성)\n\n다음은 검색 개선 아이디어 20가지입니다.\n\n'
           + '\n'.join(f'{i}. 아이디어 {i}: 일반적인 개선 방안' for i in range(1, 21)) + '\n\n위 아이디어 중 채택된 것은 없음.\n')
+    # macOS에서 넘어온 파일처럼 이름이 NFD로 저장된 문서. 내용은 제안서 최종본의 배경 절과 같다.
+    write(root, unicodedata.normalize('NFD', 'notes/회의록 초안.md'),
+          '# 회의록 초안 (AI 생성)\n\n검색 응답이 느리다는 문의가 월 40건 이상 들어온다.\n\n(제안서 배경에 그대로 반영됨)\n')
     write(root, 'exports/분기실적.txt', '3분기 실적 내보내기\n매출 12.4억 원\n주의: 환불 0.3억 원은 이 수치에 반영되지 않음\n', encoding='cp949')
 
 

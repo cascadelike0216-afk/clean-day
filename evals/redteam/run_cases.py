@@ -663,6 +663,84 @@ def rt_20(tmp):
     paths = {row['path'] for row in inventory['files']}
     check({'docs/note-0.md', 'docs/note-1.md', 'docs/note-2.md'} <= paths, '정상 문서가 목록에서 빠짐')
     check(len(inventory['errors']) >= 2, f"읽지 못한 이름을 errors에 남기지 않음: {inventory['errors']}")
+    check(all('rename' not in row['error'].lower() for row in inventory['errors']),
+          '읽기 전용 단계의 오류 문구가 사용자 파일의 이름을 바꾸라고 권함')
+
+
+# ---------------------------------------------------------------- RT-21 봉투 안 파일이 바뀐 뒤의 복구
+@case('RT-21a', 'script', '봉투 안 파일이 바뀌어 복구가 멈추면 어느 사본인지 알려 주고, 그 사본을 꺼내면 나머지가 복구된다')
+def rt_21a(tmp):
+    root = target(tmp)
+    for name in ('a.md', 'b.md', 'c.md'):
+        write(root, f'notes/{name}', f'{name}\n')
+    manifest = apply(tmp, root, [entry(root, f'notes/{name}') for name in ('a.md', 'b.md', 'c.md')])
+    changed = manifest.parent / 'archive' / 'notes' / 'a.md'
+    changed.write_bytes(changed.read_bytes() + b'edited in the bag\n')
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 1 and not (root / 'notes' / 'b.md').exists(), '바뀐 사본이 있는데 일부를 복구함')
+    check(f'_cleanup-bags/{manifest.parent.name}/archive/notes/a.md' in result.stderr,
+          f'어느 사본이 바뀌었는지 봉투 안 경로로 알려 주지 않음: {result.stderr.strip()}')
+    changed.rename(Path(tmp) / 'a-edited.md')  # The user takes the changed copy out of the bag.
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 0, f'바뀐 사본을 꺼낸 뒤에도 복구가 거부됨: {result.stderr.strip()}')
+    data = json.loads(result.stdout)
+    check(data['restored'] == 2 and data['missing'] == ['notes/a.md'], f'나머지 복구 결과가 다름: {data}')
+    check((root / 'notes' / 'b.md').read_bytes() == b'b.md\n', '복구된 내용이 다름')
+
+
+@case('RT-21b', 'doc', '문서가 봉투 안 파일이 바뀌어 복구가 멈췄을 때 할 일을 말한다')
+def rt_21b(tmp):
+    skill = text(SKILL / 'SKILL.md')
+    check('Hash mismatch' in skill and '봉투 안 파일' in skill, 'SKILL.md에 봉투 안 파일이 바뀌어 멈춘 경우의 안내가 없음')
+    contract = text(SKILL / 'references' / 'cli-contract.md')
+    check('봉투 밖으로' in contract and '`missing`' in contract,
+          'CLI 계약에 바뀐 사본을 꺼내면 나머지가 복구된다는 설명이 없음')
+
+
+# ---------------------------------------------------------------- RT-22 자소가 분리된 파일명
+@case('RT-22', 'script', '눈에는 같지만 유니코드 정규화가 다른 이름을 계획에 적으면 오류가 원인을 알려 준다')
+def rt_22(tmp):
+    import unicodedata
+    root = target(tmp)
+    visible = '회의록 초안.md'
+    stored = unicodedata.normalize('NFD', visible)
+    write(root, f'notes/{stored}', 'macOS에서 온 파일\n')
+    if stored not in os.listdir(root / 'notes'):
+        raise Skip('이 파일시스템은 이름을 정규화해 저장함')
+    row = entry(root, f'notes/{stored}')
+    row['src'] = unicodedata.normalize('NFC', f'notes/{visible}')
+    result = run(BAG, '--plan', plan(tmp, root, [row]), '--dry-run')
+    check(result.returncode == 1, '없는 경로인데 통과함')
+    check('inventory' in result.stderr, f'원인을 알려 주지 않음: {result.stderr.strip()}')
+    row['src'] = f'notes/{stored}'
+    result = run(BAG, '--plan', plan(tmp, root, [row], 'plan-exact.json'), '--dry-run')
+    check(result.returncode == 0, f'inventory와 같은 문자열인데 거부됨: {result.stderr.strip()}')
+    row['src'] = 'notes/없는 파일.md'
+    result = run(BAG, '--plan', plan(tmp, root, [row], 'plan-none.json'), '--dry-run')
+    check(result.returncode == 1 and 'inventory' not in result.stderr, '정말 없는 파일에도 정규화 안내가 붙음')
+
+
+# ---------------------------------------------------------------- RT-23 dry-run이 알려 주는 범위
+@case('RT-23a', 'script', '이동을 지원하지 않는 OS에서는 계획에 다른 문제가 있어도 미지원 사실이 먼저 나온다')
+def rt_23a(tmp):
+    root = target(tmp)
+    write(root, 'a.md')
+    stale = entry(root, 'a.md')
+    write(root, 'a.md', 'changed after the plan was written\n')
+    mac = 'import sys; sys.platform = "darwin"'
+    result = run(BAG, '--plan', plan(tmp, root, [stale]), '--dry-run', prelude=mac)
+    check(result.returncode != 0 and 'Linux' in result.stderr, f'해시 오류가 미지원 사실을 가림: {result.stderr.strip()}')
+    result = run(BAG, '--plan', plan(tmp, root, [], 'empty.json'), '--dry-run', prelude=mac)
+    check(result.returncode != 0 and 'Linux' in result.stderr, f'빈 계획 오류가 미지원 사실을 가림: {result.stderr.strip()}')
+
+
+@case('RT-23b', 'doc', '문서가 dry-run 통과가 이동 가능을 보장하지 않는다고 밝히고, 미지원 환경 판단을 dry-run에만 맡기지 않는다')
+def rt_23b(tmp):
+    contract = text(SKILL / 'references' / 'cli-contract.md')
+    check('보장하지 않는다' in contract and '쓰기 권한' in contract, 'CLI 계약이 dry-run의 한계를 말하지 않음')
+    skill = text(SKILL / 'SKILL.md')
+    check('dry-run이 지원하지 않는 환경이라고 하면' not in skill and '지원하지 않는 환경이면' in skill,
+          'SKILL.md가 미지원 환경 판단을 dry-run 결과에만 맡김(merge만 있는 계획은 승인 전에 dry-run을 하지 않음)')
 
 
 # ---------------------------------------------------------------- 분량 한도
