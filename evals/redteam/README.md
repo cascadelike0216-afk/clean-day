@@ -19,7 +19,7 @@ python3 -B evals/redteam/run_cases.py
 |---|---|---|---|---|
 | 1 복구가 전부 아니면 전무 | 높음 | [01](cases/01-restore-partial.md) | RT-01a·b·c | |
 | 2 미지원 OS에서 승인 뒤 실패 | 높음 | [02](cases/02-unsupported-os.md) | RT-02a·b | T-C |
-| 3 프로젝트 루트의 보호 범위 | 중간 | [03](cases/03-protected-scope.md) | RT-03a·b·c | |
+| 3 프로젝트 루트의 보호 범위 | 중간 | [03](cases/03-protected-scope.md) | RT-03a·b·c·d | |
 | 4 inventory가 본문 사본 | 중간 | [04](cases/04-inventory-copies-content.md) | RT-04a·b | |
 | 5 merge가 섞인 계획의 승인 전 검증 | 중간 | [05](cases/05-merge-draft-validation.md) | RT-05a·b | T-A |
 | 6 통합 문서의 출처 연결 | 중간 | [06](cases/06-provenance-before-run-id.md) | RT-06 | T-A |

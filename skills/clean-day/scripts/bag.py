@@ -4,8 +4,9 @@
 Operate only in a quiescent local tree: stop editors, synchronizers, and other
 writers first. This is not a sandbox against hostile concurrent processes.
 Linux uses renameat2(RENAME_NOREPLACE); Windows uses non-replacing os.rename.
-Other systems fail closed. Files never cross filesystems, and originals are
-never overwritten. Empty directories and audit records deliberately remain.
+Other systems (macOS included) fail closed, already at dry-run. Files never
+cross filesystems, and originals are never overwritten. Empty directories and
+audit records deliberately remain.
 """
 from __future__ import annotations
 
@@ -23,6 +24,9 @@ import stat
 import sys
 import uuid
 
+sys.dont_write_bytecode = True  # Leave no cache files in the installed skill folder.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # Also found under `python -I`.
+
 from cleanup_common import (BAGS, Conflict, Invalid, canonical, checked_path, ensure_json_readable,
                             file_data, hash_file, is_link, load_json, relative, root_path,
                             sync_directory, write_new_json)
@@ -36,6 +40,8 @@ def _now():
 
 
 def _validate_plan(plan: dict, *, verify_files: bool = True) -> tuple[Path, list]:
+    # verify_files=False re-checks a stored manifest: bags written before dot-names were
+    # excluded must stay restorable, so only the always-protected names are refused there.
     if set(plan) != {'schema_version', 'target_root', 'entries'} or type(plan['schema_version']) is not int or plan['schema_version'] != 1:
         raise Invalid('Plan requires schema_version=1, target_root, and entries only')
     root = root_path(plan['target_root'])
@@ -48,7 +54,7 @@ def _validate_plan(plan: dict, *, verify_files: bool = True) -> tuple[Path, list
         if not isinstance(raw, dict) or not required <= raw.keys() or raw.keys() - required - {'retained_at', 'retained_sha256'}:
             raise Invalid('Invalid entry fields')
         entry = dict(raw)
-        src = relative(entry['src'])
+        src = relative(entry['src'], hidden=verify_files)
         identity = os.path.normcase(src)
         if identity in seen:
             raise Invalid(f'Duplicate source: {src}')
@@ -72,7 +78,7 @@ def _validate_plan(plan: dict, *, verify_files: bool = True) -> tuple[Path, list
                 raise Invalid('retained_sha256 must be a lowercase SHA-256 digest')
             if not isinstance(entry['retained_at'], str):
                 raise Invalid('retained_at must be a relative path, optionally followed by #anchor')
-            relative(entry['retained_at'].split('#', 1)[0])
+            relative(entry['retained_at'].split('#', 1)[0], hidden=verify_files)
         if verify_files:
             path = checked_path(root, src)
             digest, info, _ = file_data(path)
@@ -87,8 +93,11 @@ def _validate_plan(plan: dict, *, verify_files: bool = True) -> tuple[Path, list
             if os.path.normcase(retained) in seen:
                 raise Invalid(f'Retained content cannot itself be moved: {retained}')
             if verify_files:
-                if hash_file(checked_path(root, retained)) != entry['retained_sha256']:
+                digest, info, _ = file_data(checked_path(root, retained))
+                if digest != entry['retained_sha256']:
                     raise Invalid(f'Retained document changed since review: {retained}')
+                if not info.st_size:
+                    raise Invalid(f'Retained document is empty: {retained}')
     return root, entries
 
 
@@ -102,7 +111,7 @@ def load_plan(path) -> dict:
     return plan
 
 
-def _walk_directory(path: Path, *, create: bool = False) -> int:
+def _walk_directory(path: Path, *, create: bool = False, mode: int = 0o700) -> int:
     """Anchor traversal to descriptors and refuse symlink directory components."""
     flags = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0)
     fd = os.open(path.anchor, flags)
@@ -110,7 +119,7 @@ def _walk_directory(path: Path, *, create: bool = False) -> int:
         for part in path.parts[1:]:
             if create:
                 try:
-                    os.mkdir(part, mode=0o700, dir_fd=fd)
+                    os.mkdir(part, mode=mode, dir_fd=fd)
                     os.fsync(fd)
                 except FileExistsError:
                     pass
@@ -123,13 +132,14 @@ def _walk_directory(path: Path, *, create: bool = False) -> int:
         raise
 
 
-def _ensure_directory(root: Path, rel: str) -> Path:
+def _ensure_directory(root: Path, rel: str, *, mode: int = 0o700) -> Path:
+    """Bag folders stay private (0700); restored original folders pass the default mode."""
     path = checked_path(root, rel, protected=False, allow_missing=True)
     if os.name == 'nt':
         path.mkdir(parents=True, exist_ok=True)
         checked_path(root, rel, protected=False)
     else:
-        os.close(_walk_directory(path, create=True))
+        os.close(_walk_directory(path, create=True, mode=mode))
     return path
 
 
@@ -137,7 +147,8 @@ def _check_move_support():
     if os.name == 'nt':
         return
     if not sys.platform.startswith('linux'):
-        raise Invalid('Safe no-replace moves require Linux or Windows on this implementation')
+        raise Invalid('Moves are supported only on Linux and Windows (safe no-replace rename); nothing was changed. '
+                      'Stop at the reviewed plan and do not move the files by hand')
     if not hasattr(ctypes.CDLL(None, use_errno=True), 'renameat2'):
         raise Invalid('This Linux libc lacks renameat2; no unsafe fallback is allowed')
 
@@ -234,6 +245,7 @@ def _append_event(journal: Path, event: str, src: str | None = None) -> None:
 
 
 def execute_plan(plan: dict, apply: bool = False) -> dict:
+    _check_move_support()  # Also for dry-run: an unsupported system must surface before approval.
     root, entries = _validate_plan(plan)
     run_id = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:12]
     records = [dict(e, dst=f'_cleanup-bags/{run_id}/{e["bag"]}/{e["src"]}', state='planned') for e in entries]
@@ -243,7 +255,6 @@ def execute_plan(plan: dict, apply: bool = False) -> dict:
     ensure_json_readable(manifest)  # Check the exact persisted format before any directory or file mutation.
     if not apply:
         return {'dry_run': True, 'target_root': str(root), 'count': len(entries), 'entries': entries}
-    _check_move_support()
     _ensure_directory(root, '_cleanup-bags')
     manifest_path = None
     try:
@@ -311,25 +322,32 @@ def _manifest(path: Path) -> tuple[Path, dict]:
     return root, data
 
 
-def _restore_preflight(root: Path, data: dict) -> list:
-    actions = []
+def _restore_preflight(root: Path, data: dict) -> tuple[list, list, list]:
+    """Refuse anything that could overwrite or return altered bytes; only report what is gone."""
+    actions, missing, changed = [], [], []
     for entry in data['entries']:
-        src = checked_path(root, entry['src'], allow_missing=True)
+        src = checked_path(root, entry['src'], allow_missing=True, hidden=False)
         dst = checked_path(root, entry['dst'], protected=False, allow_missing=True)
         has_src, has_dst = src.exists(), dst.exists()
         if has_src and has_dst:
             raise Conflict(f'Original path is occupied; nothing restored: {entry["src"]}')
-        if not has_src and not has_dst:
-            raise Invalid(f'Neither original nor bagged file exists: {entry["src"]}')
-        existing = dst if has_dst else src
-        digest, info, _ = file_data(existing)
-        if digest != entry['sha256']:
-            raise Invalid(f'Hash mismatch; nothing restored: {entry["src"]}')
-        if info.st_dev != root.stat().st_dev:
-            raise Invalid('Cross-filesystem restoration is not supported')
         if has_dst:
+            digest, info, _ = file_data(dst)
+            if digest != entry['sha256']:
+                raise Invalid(f'Hash mismatch; nothing restored: {entry["src"]}')
+            if info.st_dev != root.stat().st_dev:
+                raise Invalid('Cross-filesystem restoration is not supported')
             actions.append((entry, src, dst))
-    return actions
+        elif not has_src:
+            missing.append(entry['src'])  # E.g. the user emptied this bag: nothing left to put back.
+        else:
+            try:
+                same = hash_file(src) == entry['sha256']
+            except Invalid:
+                same = False
+            if not same:
+                changed.append(entry['src'])  # Something else is at the original path: leave it.
+    return actions, missing, changed
 
 
 def restore_manifest(path) -> dict:
@@ -339,11 +357,12 @@ def restore_manifest(path) -> dict:
     _check_move_support()
     with _lock(root):
         root, data = _manifest(manifest_path)
-        actions = _restore_preflight(root, data)
+        actions, missing, changed = _restore_preflight(root, data)
         journal = manifest_path.parent / 'journal.jsonl'
         try:
             for entry, src, dst in actions:
-                _ensure_directory(root, src.parent.relative_to(root).as_posix()) if src.parent != root else None
+                if src.parent != root:
+                    _ensure_directory(root, src.parent.relative_to(root).as_posix(), mode=0o777)
                 _append_event(journal, 'restoring', entry['src'])
                 _rename_noreplace(dst, src, entry['sha256'])
                 _append_event(journal, 'restored', entry['src'])
@@ -353,7 +372,8 @@ def restore_manifest(path) -> dict:
             error_type = Conflict if isinstance(exc, Conflict) else Invalid
             raise error_type(f'{exc}; rerun --restore {manifest_path} to resume') from exc
         return {'manifest': str(manifest_path), 'restored': len(actions),
-                'already_original': len(data['entries']) - len(actions)}
+                'already_original': len(data['entries']) - len(actions) - len(missing) - len(changed),
+                'missing': missing, 'changed_at_original': changed}
 
 
 class Parser(argparse.ArgumentParser):
@@ -375,6 +395,9 @@ def main(argv=None) -> int:
             if args.apply or args.dry_run:
                 raise Invalid('--restore cannot be combined with --apply or --dry-run')
             result = restore_manifest(args.restore)
+            if result['missing'] or result['changed_at_original']:
+                print(f"Not restored: {len(result['missing'])} missing, "
+                      f"{len(result['changed_at_original'])} changed at the original path; see the JSON output", file=sys.stderr)
         else:
             result = execute_plan(load_plan(args.plan), apply=args.apply)
         print(json.dumps(result, ensure_ascii=False))

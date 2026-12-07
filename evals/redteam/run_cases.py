@@ -218,6 +218,36 @@ def rt_03b(tmp):
         check(result.returncode == 1, f'{rel} 이동 계획이 통과함')
 
 
+@case('RT-03d', 'script', '숨김 이름을 제외하기 전 버전이 옮긴 파일도 복구된다')
+def rt_03d(tmp):
+    root = target(tmp)
+    run_id = '20260101-000000-0123456789ab'
+    body = b'moved by an earlier version\n'
+    write(root, f'_cleanup-bags/{run_id}/archive/.github/old-notes.md', body)
+    record = {'src': '.github/old-notes.md', 'bag': 'archive', 'sha256': hashlib.sha256(body).hexdigest(),
+              'reason': 'r', 'read_status': 'full', 'evidence': ['e'],
+              'dst': f'_cleanup-bags/{run_id}/archive/.github/old-notes.md', 'state': 'planned'}
+    manifest = {'schema_version': 1, 'target_root': str(root), 'run_id': run_id,
+                'created_at': '2026-01-01T00:00:00+00:00', 'entries': [record]}
+    manifest['manifest_sha256'] = hashlib.sha256(json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+    path = root / '_cleanup-bags' / run_id / 'manifest.json'
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    result = run(BAG, '--restore', path)
+    check(result.returncode == 0 and (root / '.github/old-notes.md').read_bytes() == body,
+          f'예전 봉투의 숨김 파일을 복구하지 못함: {result.stderr.strip()}')
+    write(root, f'_cleanup-bags/{run_id}/archive/.git/hooks/pre-commit', b'x')
+    record2 = dict(record, src='.git/hooks/pre-commit', sha256=hashlib.sha256(b'x').hexdigest(),
+                   dst=f'_cleanup-bags/{run_id}/archive/.git/hooks/pre-commit')
+    forged = {k: v for k, v in manifest.items() if k != 'manifest_sha256'}
+    forged['entries'] = [record2]
+    forged['manifest_sha256'] = hashlib.sha256(json.dumps(
+        forged, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+    path.write_text(json.dumps(forged, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    check(run(BAG, '--restore', path).returncode == 1 and not (root / '.git').exists(),
+          '.git 안으로 복구하는 manifest가 통과함')
+
+
 @case('RT-03c', 'doc', '문서가 스캔 목록의 실제 동작과 지침 파일 보호를 말한다')
 def rt_03c(tmp):
     contract = text(SKILL / 'references' / 'cli-contract.md')

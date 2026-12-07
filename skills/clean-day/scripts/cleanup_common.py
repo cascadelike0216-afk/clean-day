@@ -24,23 +24,27 @@ def is_link(info) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
 
 
-def denied(part: str) -> bool:
+def denied(part: str, *, hidden: bool = True) -> bool:
+    """Names never scanned or moved. Inside a target, every dot-prefixed name is excluded too."""
     normalized = part.rstrip(' .').casefold()
-    return normalized in PROTECTED or normalized.startswith('.env')
+    if normalized in PROTECTED or normalized.startswith('.env'):
+        return True
+    return hidden and normalized.startswith('.')
 
 
-def relative(value: str, *, protected: bool = True) -> str:
-    if not isinstance(value, str) or not value or '\\' in value or ':' in value:
+def relative(value: str, *, protected: bool = True, hidden: bool = True) -> str:
+    if not isinstance(value, str) or not value or '\\' in value:
         raise Invalid(f'Invalid relative path: {value!r}')
     if any(ord(c) < 32 for c in value):
         raise Invalid('Control characters are not supported in paths')
     p = PurePosixPath(value)
     if p.is_absolute() or any(x in {'', '.', '..'} for x in value.split('/')):
         raise Invalid(f'Path must be a normalized relative file path: {value!r}')
-    reserved = {'con', 'prn', 'aux', 'nul'} | {f'{prefix}{i}' for prefix in ('com', 'lpt') for i in range(1, 10)}
-    if any(x.endswith((' ', '.')) or x.split('.', 1)[0].casefold() in reserved for x in p.parts):
-        raise Invalid(f'Nonportable path component: {value!r}')
-    if protected and any(denied(x) for x in p.parts):
+    if os.name == 'nt':  # Names Windows cannot hold; other systems store them as ordinary files.
+        reserved = {'con', 'prn', 'aux', 'nul'} | {f'{prefix}{i}' for prefix in ('com', 'lpt') for i in range(1, 10)}
+        if ':' in value or any(x.endswith((' ', '.')) or x.split('.', 1)[0].casefold() in reserved for x in p.parts):
+            raise Invalid(f'Path cannot be used on Windows: {value!r}')
+    if protected and any(denied(x, hidden=hidden) for x in p.parts):
         raise Invalid(f'Protected path: {value}')
     return value
 
@@ -51,20 +55,20 @@ def root_path(value: str, *, absolute: bool = True) -> Path:
     if absolute and not Path(value).is_absolute():
         raise Invalid('target_root must be absolute')
     p = Path(os.path.abspath(value))
-    if any(denied(x) for x in p.parts[1:]):
+    if any(denied(x, hidden=False) for x in p.parts[1:]):
         raise Invalid('The target is inside a protected path')
     cursor = Path(p.anchor)
     for part in p.parts[1:]:
         cursor /= part
         st = cursor.lstat()
         if is_link(st) or not stat.S_ISDIR(st.st_mode):
-            raise Invalid(f'Target ancestors must be real directories: {cursor}')
+            raise Invalid(f'Not a real directory (link or file): {cursor}; pass the real path of the target instead')
     return p
 
 
 def checked_path(root: Path, rel: str, *, protected: bool = True,
-                 allow_missing: bool = False) -> Path:
-    relative(rel, protected=protected)
+                 allow_missing: bool = False, hidden: bool = True) -> Path:
+    relative(rel, protected=protected, hidden=hidden)
     current = root
     for i, part in enumerate(PurePosixPath(rel).parts):
         current /= part
