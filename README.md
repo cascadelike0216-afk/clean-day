@@ -93,6 +93,36 @@ merged, archived, or bagged, and wait for my approval before moving files into c
 동명 파일도 원래 상대경로로 구분합니다. 첫 이동 전에 `manifest.json`을 만들고, 파일별 이동 기록을 남깁니다.
 **스킬과 스크립트는 영구 삭제나 봉투 비우기를 수행하지 않습니다.**
 
+## ChatGPT Work에서 Library 원본 정리
+
+Work에 이 스킬과 Library 연결 기능이 있으면 **저장된 원본 파일**을 직접 정리하고 원래 위치로 복구할 수 있습니다.
+새 플러그인이나 API 키를 만들 필요는 없습니다. 사용하는 환경에 Library 도구가 없으면 이 경로는 실행하지 않습니다.
+
+```text
+@clean-day Library의 [폴더명]을 읽고 먼저 정리 계획을 보여 주세요.
+쓸 만한 내용을 보존하고, 승인한 원본만 복구 가능한 봉투로 이동해 주세요.
+```
+
+- 위치를 지정하지 않은 Work 파일 요청은 Library에서 시작합니다. 명시한 로컬·Git 폴더는 기존 Python 경로를 사용합니다.
+- 같은 Library 파일 ID와 이름·내용을 유지하며 `merge`, `archive`, `trash`라는 일반 폴더로 옮깁니다.
+- 첫 이동 전에 원래 부모와 파일 ID·현재 내용 식별자·목적지를 담은 원복 장부를 Library에 저장합니다.
+- 한 파일씩 이동하고 실제 결과를 확인합니다. 응답은 성공했지만 목록 반영이 늦으면 재이동하지 않고 검증을 기다립니다.
+- 공유받은 자료, 외부 드라이브 자료, Site, 보호된 Deep Research 보고서는 이 경로의 자동 이동에서 제외합니다.
+- 원래 위치에 동명 파일이 생기거나 내용·위치가 바뀌면 덮어쓰지 않고 중단합니다.
+
+복구할 때는 다음처럼 요청합니다.
+
+```text
+@clean-day [정리 실행명 또는 manifest 파일]을 기준으로
+Library 원본을 원래 폴더로 복구해 주세요.
+```
+
+복구는 같은 파일을 원래 위치로 옮기는 기능입니다. 과거 내용 버전으로 되돌리거나 원본을 새 파일로 재업로드하지 않습니다.
+새 통합 문서·실행 기록·빈 폴더는 자동으로 삭제하지 않습니다.
+Library move에는 여러 파일의 원자적 처리나 조건부 버전 잠금이 없으므로, 정리 중 같은 자료를 다른 곳에서 편집하지 않도록 합니다.
+
+[Library 작업 절차](skills/clean-day/references/library-workflow.md)와 [실행 계약](skills/clean-day/references/library-contract.md)에 상세 기준이 있습니다.
+
 ## 실행과 복구
 
 Python 3.10 이상과 표준 라이브러리만 사용합니다. 별도 `pip install`은 필요하지 않습니다.
@@ -118,7 +148,7 @@ python3 skills/clean-day/scripts/bag.py --restore <bag_run_dir>/manifest.json
 
 ## 지원 범위
 
-실제 이동은 Linux와 Windows에서 덮어쓰기 없는 이동 기능을 사용할 수 있을 때만 수행합니다.
+로컬 파일의 실제 이동은 Linux와 Windows에서 덮어쓰기 없는 이동 기능을 사용할 수 있을 때만 수행합니다.
 **자동 실행 검증은 Linux에서 완료했으며 Windows 실행은 미검증입니다.** 다른 OS와 다른 파일시스템으로의 이동은 중단합니다.
 정리 중 다른 프로그램의 대상 파일 편집·동기화는 멈춰야 합니다.
 디스크 고장이나 적대적인 동시 변경까지 보장하는 백업 제품은 아닙니다.
@@ -129,7 +159,7 @@ python3 skills/clean-day/scripts/bag.py --restore <bag_run_dir>/manifest.json
 python3 -B -m unittest discover -s tests -v
 ```
 
-더미 파일을 이용한 이동·복구 테스트 **34개**를 제공합니다.
+로컬 파일 동작 테스트 **34개**와 Library 계획 검증 테스트 **40개**, 총 **74개**를 제공합니다.
 한글·동명·바이너리 파일, 보호 경로, 변경된 해시, 충돌, 중단 후 복구, JSON 크기 경계를 검사합니다.
 
 - [검수 기록](evals/validation-report.md)
