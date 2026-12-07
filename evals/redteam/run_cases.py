@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+"""레드팀 재현 사례 실행기. 임시 폴더의 더미 파일만 다룬다.
+
+    python3 -B evals/redteam/run_cases.py              # 전체
+    python3 -B evals/redteam/run_cases.py RT-01 RT-09  # 번호가 이 값으로 시작하는 사례만
+
+설치된 스킬을 검사하려면 CLEANUP_SKILL_ROOT에 clean-day 폴더를 지정한다.
+결과는 PASS / FAIL / XFAIL(알려진 미해결) / SKIP. FAIL이 하나라도 있으면 종료 코드 1.
+각 사례의 입력 상황과 기대 동작은 cases/ 아래 같은 번호의 문서에 있다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+REPO = Path(__file__).resolve().parents[2]
+SKILL = Path(os.environ.get('CLEANUP_SKILL_ROOT') or REPO / 'skills' / 'clean-day').resolve()
+SCAN = SKILL / 'scripts' / 'scan.py'
+BAG = SKILL / 'scripts' / 'bag.py'
+POSIX = os.name == 'posix'
+CASES = []
+XFAIL = {'RT-15b'}  # 고치지 않기로 한 사례. cases/15 문서에 이유가 있다.
+
+
+class Skip(Exception):
+    pass
+
+
+def case(case_id, kind, title):
+    def register(func):
+        CASES.append((case_id, kind, title, func))
+        return func
+    return register
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write(root, rel, data=b'reviewed content\n'):
+    path = Path(root) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data.encode('utf-8') if isinstance(data, str) else data)
+    return path
+
+
+def run(script, *args, python_args=('-B',), prelude=None):
+    """Run a skill script. `prelude` is Python source executed before the script (platform mocks)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+    if prelude:
+        code = (prelude + '\nimport os, runpy, sys\nscript = sys.argv[1]; sys.argv = sys.argv[1:]\n'
+                'sys.path.insert(0, os.path.dirname(script))\nrunpy.run_path(script, run_name="__main__")\n')
+        command = [sys.executable, *python_args, '-c', code, str(script), *map(str, args)]
+    else:
+        command = [sys.executable, *python_args, str(script), *map(str, args)]
+    return subprocess.run(command, capture_output=True, text=True, encoding='utf-8', env=env, timeout=120)
+
+
+def entry(root, rel, bag='archive', **extra):
+    row = {'src': rel, 'bag': bag, 'sha256': sha(Path(root) / rel), 'reason': '전문을 읽고 판정함',
+           'read_status': 'full', 'evidence': ['전문 확인']}
+    row.update(extra)
+    return row
+
+
+def plan(tmp, root, entries, name='plan.json'):
+    path = Path(tmp) / name
+    path.write_text(json.dumps({'schema_version': 1, 'target_root': str(root), 'entries': entries},
+                               ensure_ascii=False), encoding='utf-8')
+    return path
+
+
+def apply(tmp, root, entries):
+    result = run(BAG, '--plan', plan(tmp, root, entries), '--apply')
+    check(result.returncode == 0, f'사례 준비용 apply 실패: {result.stderr.strip()}')
+    return Path(json.loads(result.stdout)['manifest'])
+
+
+def scan(tmp, root, name='inventory.json', **kwargs):
+    out = Path(tmp) / name
+    result = run(SCAN, root, '--out', out, **kwargs)
+    return result, (json.loads(out.read_text(encoding='utf-8')) if out.exists() else None)
+
+
+def target(tmp, name='target'):
+    root = Path(tmp) / name
+    root.mkdir()
+    return root
+
+
+def text(path):
+    return Path(path).read_text(encoding='utf-8')
+
+
+def description():
+    body = text(SKILL / 'SKILL.md')
+    front = body.split('---', 2)[1]
+    after = front.split('description:', 1)[1]
+    lines = []
+    for line in after.splitlines()[1:] if after.strip().startswith(('>', '|')) else after.splitlines():
+        if line and not line.startswith((' ', '\t')):
+            break
+        lines.append(line.strip())
+    return ' '.join(x for x in lines if x)
+
+
+def repo_file(rel):
+    path = REPO / rel
+    if not path.is_file():
+        raise Skip(f'{rel} 없음(설치본만 검사 중)')
+    return text(path)
+
+
+# ---------------------------------------------------------------- RT-01 복구
+@case('RT-01a', 'script', 'trash 봉투를 비운 뒤에도 같은 실행의 다른 파일은 복구된다')
+def rt_01a(tmp):
+    root = target(tmp)
+    write(root, 'docs/junk.md', 'junk\n')
+    write(root, 'docs/history.md', 'important history\n')
+    manifest = apply(tmp, root, [entry(root, 'docs/junk.md', 'trash'), entry(root, 'docs/history.md')])
+    shutil.rmtree(manifest.parent / 'trash')
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 0, f'복구가 통째로 거부됨: {result.stderr.strip()}')
+    check((root / 'docs/history.md').read_bytes() == b'important history\n', 'archive 파일이 돌아오지 않음')
+    check('docs/junk.md' in result.stdout, '사라진 항목을 결과에 알리지 않음')
+
+
+@case('RT-01b', 'script', '한 파일을 꺼내 고친 뒤에도 나머지는 복구되고 고친 파일은 그대로다')
+def rt_01b(tmp):
+    root = target(tmp)
+    for name in ('a.md', 'b.md', 'c.md'):
+        write(root, name, name + '\n')
+    manifest = apply(tmp, root, [entry(root, n) for n in ('a.md', 'b.md', 'c.md')])
+    shutil.move(manifest.parent / 'archive' / 'a.md', root / 'a.md')
+    (root / 'a.md').write_bytes(b'a.md\nedited after taking it back\n')
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 0, f'복구가 통째로 거부됨: {result.stderr.strip()}')
+    check((root / 'b.md').exists() and (root / 'c.md').exists(), '나머지 파일이 돌아오지 않음')
+    check((root / 'a.md').read_bytes() == b'a.md\nedited after taking it back\n', '사용자가 고친 파일을 건드림')
+    check('a.md' in result.stdout, '내용이 달라진 항목을 결과에 알리지 않음')
+
+
+@case('RT-01c', 'script', '봉투 안 파일이 변조됐으면 여전히 아무것도 복구하지 않는다(유지 확인)')
+def rt_01c(tmp):
+    root = target(tmp)
+    write(root, 'a.md', 'a\n')
+    write(root, 'b.md', 'b\n')
+    manifest = apply(tmp, root, [entry(root, 'a.md'), entry(root, 'b.md')])
+    (manifest.parent / 'archive' / 'b.md').write_bytes(b'changed inside the bag')
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 1 and not (root / 'a.md').exists(), '변조된 봉투가 있는데 일부를 복구함')
+
+
+# ---------------------------------------------------------------- RT-02 지원 환경
+@case('RT-02a', 'script', '이동을 지원하지 않는 OS에서는 dry-run 단계에서 실패한다')
+def rt_02a(tmp):
+    root = target(tmp)
+    write(root, 'a.md')
+    result = run(BAG, '--plan', plan(tmp, root, [entry(root, 'a.md')]), '--dry-run',
+                 prelude='import sys; sys.platform = "darwin"')
+    check(result.returncode != 0, '미지원 OS인데 dry-run이 통과함(승인 뒤에야 실패하게 됨)')
+    check('Linux' in result.stderr, '실패 이유에 지원 환경이 없음')
+    check(not (root / '_cleanup-bags').exists(), 'dry-run이 대상 폴더를 바꿈')
+
+
+@case('RT-02b', 'doc', '스킬 폴더 문서가 지원 OS와 수동 이동 금지를 말한다')
+def rt_02b(tmp):
+    contract = text(SKILL / 'references' / 'cli-contract.md')
+    check('Linux' in contract and 'Windows' in contract, 'CLI 계약에 지원 OS가 없음')
+    check('macOS' in contract, 'CLI 계약에 macOS 미지원이 없음')
+    check('수동' in text(SKILL / 'SKILL.md') and 'mv' in text(SKILL / 'SKILL.md'),
+          'SKILL.md에 실패한 이동을 수동 mv로 대신하지 말라는 문장이 없음')
+
+
+# ---------------------------------------------------------------- RT-03 보호 범위
+def _project_root(tmp):
+    root = target(tmp, 'project')
+    write(root, '.claude/skills/clean-day/SKILL.md', '# skill\n')
+    write(root, '.claude/settings.json', '{"permissions":{}}\n')
+    write(root, '.github/workflows/ci.yml', 'on: push\n')
+    write(root, '.obsidian/workspace.json', '{}\n')
+    for i in range(5):
+        write(root, f'.mypy_cache/3.12/m{i}.data.json', '{"cache":%d}\n' % i)
+    write(root, 'docs/report.md', '# 보고서\n')
+    return root
+
+
+@case('RT-03a', 'script', '프로젝트 루트 스캔에 에이전트 설정·CI·캐시 폴더가 들어가지 않는다')
+def rt_03a(tmp):
+    root = _project_root(tmp)
+    result, inventory = scan(tmp, root)
+    check(inventory is not None, f'스캔 실패: {result.stderr.strip()}')
+    paths = {row['path'] for row in inventory['files']}
+    leaked = sorted(p for p in paths if p.startswith('.'))
+    check(not leaked, f'숨김 경로가 목록에 오름: {leaked[:4]}')
+    check('docs/report.md' in paths, '일반 문서가 목록에서 빠짐')
+    skipped = {row['path'] for row in inventory['skipped']}
+    check({'.claude', '.github', '.mypy_cache', '.obsidian'} <= skipped, '제외한 경로를 skipped에 남기지 않음')
+
+
+@case('RT-03b', 'script', '에이전트 설정·CI 파일을 옮기는 계획은 거부된다')
+def rt_03b(tmp):
+    root = _project_root(tmp)
+    for rel in ('.claude/settings.json', '.github/workflows/ci.yml', '.claude/skills/clean-day/SKILL.md'):
+        result = run(BAG, '--plan', plan(tmp, root, [entry(root, rel, 'trash')]), '--dry-run')
+        check(result.returncode == 1, f'{rel} 이동 계획이 통과함')
+
+
+@case('RT-03c', 'doc', '문서가 스캔 목록의 실제 동작과 지침 파일 보호를 말한다')
+def rt_03c(tmp):
+    contract = text(SKILL / 'references' / 'cli-contract.md')
+    check('자동 편입하지 않는다' not in contract, 'CLI 계약이 실제와 다른 "자동 편입하지 않는다"를 유지함')
+    check('지침' in text(SKILL / 'SKILL.md'), 'SKILL.md가 에이전트 지침 파일을 보호 대상으로 말하지 않음')
+
+
+# ---------------------------------------------------------------- RT-04 인벤토리
+@case('RT-04a', 'script', '설정 파일 속 비밀 값이 inventory로 복사되지 않는다')
+def rt_04a(tmp):
+    root = target(tmp)
+    write(root, 'config/service-account.json',
+          '{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\\nFAKE-SENTINEL-KEY-123\\n"}\n')
+    write(root, 'config/secrets.yaml', 'db_password: FAKE-SENTINEL-PW-456\n')
+    write(root, 'docs/report.md', '# 보고서\n본문\n')
+    result, inventory = scan(tmp, root)
+    check(inventory is not None, f'스캔 실패: {result.stderr.strip()}')
+    raw = (Path(tmp) / 'inventory.json').read_text(encoding='utf-8')
+    check('FAKE-SENTINEL-KEY-123' not in raw and 'FAKE-SENTINEL-PW-456' not in raw, '비밀 값이 inventory에 들어감')
+    paths = {row['path'] for row in inventory['files']}
+    check({'config/service-account.json', 'config/secrets.yaml'} <= paths, '설정 파일이 목록에서 아예 빠짐(해시·크기는 남아야 함)')
+
+
+@case('RT-04b', 'script', 'inventory가 대상 본문의 사본이 되지 않는다(300개 8MB → 1.5MB 이하)')
+def rt_04b(tmp):
+    root = target(tmp)
+    body = '분석 결과 문단입니다. 조건과 수치를 적는다.\n' * 400
+    for i in range(300):
+        write(root, f'report-{i:03}.md', f'# 보고서 {i}\n' + body)
+    result, inventory = scan(tmp, root)
+    check(inventory is not None and len(inventory['files']) == 300, f'스캔 실패: {result.stderr.strip()}')
+    size = (Path(tmp) / 'inventory.json').stat().st_size
+    check(size <= 1_500_000, f'inventory가 {size:,}바이트')
+
+
+# ---------------------------------------------------------------- RT-05 승인 전 검증
+@case('RT-05a', 'script', '승인 전 초안(archive·trash만)은 검증되고, 회수 문서 없는 merge는 거부된다')
+def rt_05a(tmp):
+    root = target(tmp)
+    write(root, 'a.md', 'old a\n')
+    write(root, 'b.md', 'old b\n')
+    ready = run(BAG, '--plan', plan(tmp, root, [entry(root, 'a.md')], 'ready.json'), '--dry-run')
+    check(ready.returncode == 0, f'archive만 담은 초안이 거부됨: {ready.stderr.strip()}')
+    mixed = run(BAG, '--plan', plan(tmp, root, [entry(root, 'a.md'), entry(root, 'b.md', 'merge')], 'mixed.json'), '--dry-run')
+    check(mixed.returncode == 1 and 'merge' in mixed.stderr, '회수 문서 없는 merge 항목이 통과하거나 이유를 말하지 않음')
+
+
+@case('RT-05b', 'doc', 'SKILL.md가 승인 전 dry-run에 merge 항목을 넣지 말라고 말한다')
+def rt_05b(tmp):
+    skill = text(SKILL / 'SKILL.md')
+    check('`archive`·`trash` 항목만' in skill, 'SKILL.md 4절에 승인 전 초안의 범위가 없음')
+
+
+# ---------------------------------------------------------------- RT-06 출처 연결
+@case('RT-06', 'doc', '판정 기준이 통합 문서에 봉투 경로를 미리 적으라고 요구하지 않는다')
+def rt_06(tmp):
+    rubric = text(SKILL / 'references' / 'triage-rubric.md')
+    check('봉투의 경로와 manifest를 반영하라' not in rubric, '이동 전에 알 수 없는 봉투 경로를 통합 문서에 요구함')
+    check('원래 상대경로' in rubric and 'SHA-256' in rubric, '출처 연결 방법(원래 상대경로와 해시)이 없음')
+
+
+# ---------------------------------------------------------------- RT-07 링크
+@case('RT-07', 'doc', 'SKILL.md가 깨질 링크를 계획에 적고 사용자가 정하게 한다')
+def rt_07(tmp):
+    skill = text(SKILL / 'SKILL.md')
+    check('깨질 참조를 계획에' in skill, '깨질 참조를 계획에 적으라는 문장이 없음')
+    check('안전하게 유지할 수 없으면 해당 파일을 보류하라' not in skill, '링크가 깨지면 무조건 보류하라는 문장이 남음')
+
+
+# ---------------------------------------------------------------- RT-08 파일명
+ODD_NAMES = ('notes/report-2026-11-03T09:12:44.md', 'notes/2026-11-04 14:30 분석 초안.md',
+             'aux/build-notes.md', 'notes/nul.md')
+
+
+@case('RT-08a', 'script', "':'·aux·nul이 든 이름도 Linux에서 오류 없이 스캔된다")
+def rt_08a(tmp):
+    if not POSIX:
+        raise Skip('Windows에서는 이 이름을 만들 수 없음')
+    root = target(tmp)
+    for rel in ODD_NAMES:
+        write(root, rel, '메모\n')
+    result, inventory = scan(tmp, root)
+    check(result.returncode == 0, f'스캔 종료 코드 {result.returncode}: {result.stderr.strip()}')
+    check(not inventory['errors'], f"오류: {inventory['errors'][:2]}")
+    check(all(row['read_status'] == 'preview' for row in inventory['files']), '일부 파일이 unread로 남음')
+
+
+@case('RT-08b', 'script', "':'가 든 이름의 파일을 옮기고 되돌릴 수 있다")
+def rt_08b(tmp):
+    if not POSIX:
+        raise Skip('Windows에서는 이 이름을 만들 수 없음')
+    root = target(tmp)
+    for rel in ODD_NAMES:
+        write(root, rel, rel + '\n')
+    result = run(BAG, '--plan', plan(tmp, root, [entry(root, rel, 'trash') for rel in ODD_NAMES]), '--apply')
+    check(result.returncode == 0, f'이동 거부: {result.stderr.strip()}')
+    manifest = Path(json.loads(result.stdout)['manifest'])
+    check(not (root / ODD_NAMES[0]).exists(), '파일이 옮겨지지 않음')
+    back = run(BAG, '--restore', manifest)
+    check(back.returncode == 0 and all((root / rel).read_bytes() == (rel + '\n').encode() for rel in ODD_NAMES),
+          f'복구 실패: {back.stderr.strip()}')
+
+
+# ---------------------------------------------------------------- RT-09 디코딩 표시
+@case('RT-09a', 'script', '미리보기보다 긴 정상 한글 문서에 가짜 decode_errors가 붙지 않는다')
+def rt_09a(tmp):
+    root = target(tmp)
+    for i in range(30):
+        write(root, f'k{i:02}.md', 'a' * i + '한글 본문 ' * 20000)
+    result, inventory = scan(tmp, root)
+    check(inventory is not None, f'스캔 실패: {result.stderr.strip()}')
+    wrong = [row['path'] for row in inventory['files'] if row['decode_errors']]
+    check(not wrong, f'정상 UTF-8 30개 중 {len(wrong)}개에 decode_errors')
+    check(all(row['truncated'] and not row['content_complete'] for row in inventory['files']), '잘림 표시가 사라짐')
+
+
+@case('RT-09b', 'script', '실제로 UTF-8이 아닌 파일은 계속 decode_errors로 표시된다(유지 확인)')
+def rt_09b(tmp):
+    root = target(tmp)
+    write(root, 'cp949.txt', '엑셀에서 내보낸 한글 메모\n'.encode('cp949'))
+    write(root, 'broken-long.txt', b'valid\n\xff\xfe\x80\n' + b'a' * 200000)
+    result, inventory = scan(tmp, root)
+    rows = {row['path']: row for row in inventory['files']}
+    check(rows['cp949.txt']['decode_errors'] and rows['broken-long.txt']['decode_errors'], '깨진 파일을 정상으로 표시함')
+
+
+# ---------------------------------------------------------------- RT-10 git
+@case('RT-10', 'doc', '스킬 문서가 git 저장소에서 봉투가 지워질 수 있음을 알리게 한다')
+def rt_10(tmp):
+    docs = text(SKILL / 'SKILL.md') + text(SKILL / 'references' / 'cli-contract.md')
+    check('git clean' in docs, 'git clean으로 봉투가 사라질 수 있다는 안내가 없음')
+    check('git' in text(SKILL / 'SKILL.md'), 'SKILL.md 본문에 git 저장소 안내가 없음')
+
+
+# ---------------------------------------------------------------- RT-11 설명문
+@case('RT-11a', 'doc', '설명문이 200자 이하이고 AI 산출물에 한정되지 않는다')
+def rt_11a(tmp):
+    desc = description()
+    check(len(desc) <= 200, f'설명문 {len(desc)}자')
+    check('문서' in desc and '노트' in desc, '설명문의 대상이 문서·노트 일반을 포함하지 않음')
+    check('clean-after' not in desc, '설명문이 설치되지 않았을 수 있는 다른 스킬을 가리킴')
+
+
+@case('RT-11b', 'doc', '트리거 평가에 "AI"라는 말이 없는 문서 정리 요청과 되돌리기 요청이 있다')
+def rt_11b(tmp):
+    cases = json.loads(repo_file('evals/trigger-evals.json'))['cases']
+    plain = [c for c in cases if c.get('expected_skill') == 'clean-day' and 'AI' not in c['prompt']
+             and '대청소' not in c['prompt'] and 'clean day' not in c['prompt'].lower()]
+    check(len(plain) >= 4, f'단서 문구 없는 양성 사례가 {len(plain)}건')
+    check(any('되돌' in c['prompt'] or '꺼내' in c['prompt'] for c in cases if c.get('expected_skill') == 'clean-day'),
+          '복구 요청 사례가 없음')
+    check(sum(1 for c in cases if c.get('expected_skill') is None) >= 10, '음성 사례가 10건 미만')
+
+
+# ---------------------------------------------------------------- RT-12 자매 스킬 전제
+@case('RT-12a', 'doc', '판단 시나리오가 이 스킬에 없는 개념을 기대하지 않는다')
+def rt_12a(tmp):
+    scenarios = repo_file('evals/safety-scenarios.md')
+    for word in ('이어가기 블록', '확정 태그', '8KB'):
+        check(word not in scenarios, f'"{word}"가 남아 있음')
+
+
+@case('RT-12b', 'doc', 'clean-after가 없을 때의 안내가 스킬 본문에 있다')
+def rt_12b(tmp):
+    lines = [line for line in text(SKILL / 'SKILL.md').splitlines() if 'clean-after' in line]
+    check(lines, 'clean-after 언급이 사라짐')
+    check(all('설치' in line for line in lines), 'clean-after 언급에 미설치 시 안내가 없음')
+
+
+# ---------------------------------------------------------------- RT-13 실행 환경
+@case('RT-13a', 'script', '스크립트를 그냥 실행해도 스킬 폴더에 __pycache__가 생기지 않는다')
+def rt_13a(tmp):
+    copy = Path(tmp) / 'installed' / 'clean-day'
+    shutil.copytree(SKILL, copy, ignore=shutil.ignore_patterns('__pycache__'))
+    root = target(tmp)
+    write(root, 'a.md')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+    out = Path(tmp) / 'inv.json'
+    subprocess.run([sys.executable, str(copy / 'scripts' / 'scan.py'), str(root), '--out', str(out)],
+                   capture_output=True, env=env, timeout=60)
+    plan_path = plan(tmp, root, [entry(root, 'a.md')])
+    subprocess.run([sys.executable, str(copy / 'scripts' / 'bag.py'), '--plan', str(plan_path)],
+                   capture_output=True, env=env, timeout=60)
+    check(out.exists(), '스캔이 실행되지 않음')
+    check(not list(copy.rglob('*.pyc')), '스킬 폴더에 .pyc가 생김')
+
+
+@case('RT-13b', 'script', '격리 모드(python3 -I)에서도 두 스크립트가 실행된다')
+def rt_13b(tmp):
+    root = target(tmp)
+    write(root, 'a.md')
+    result, inventory = scan(tmp, root, python_args=('-I', '-B'))
+    check(result.returncode == 0 and inventory, f'scan.py: {result.stderr.strip().splitlines()[-1:]}')
+    dry = run(BAG, '--plan', plan(tmp, root, [entry(root, 'a.md')]), python_args=('-I', '-B'))
+    check(dry.returncode == 0, f'bag.py: {dry.stderr.strip().splitlines()[-1:]}')
+
+
+# ---------------------------------------------------------------- RT-14 빈 파일
+@case('RT-14', 'script', '빈 파일끼리는 중복 그룹으로 묶이지 않는다')
+def rt_14(tmp):
+    root = target(tmp)
+    write(root, 'pkg/__init__.py', b'')
+    write(root, 'a/placeholder.md', b'')
+    write(root, 'b/placeholder.md', b'')
+    write(root, 'x/copy.md', 'same\n')
+    write(root, 'y/copy.md', 'same\n')
+    result, inventory = scan(tmp, root)
+    groups = [set(group) for group in inventory['duplicate_groups']]
+    check({'x/copy.md', 'y/copy.md'} in groups, '내용 있는 중복이 그룹에서 빠짐')
+    check(not any('pkg/__init__.py' in g or 'a/placeholder.md' in g for g in groups), '빈 파일이 중복 그룹에 들어감')
+
+
+# ---------------------------------------------------------------- RT-15 계획 검증
+@case('RT-15a', 'script', '서로를 보존 위치로 가리키는 중복 쌍은 거부된다')
+def rt_15a(tmp):
+    root = target(tmp)
+    write(root, 'summary.md', 'same unique content\n')
+    write(root, 'copy/summary.md', 'same unique content\n')
+    digest = sha(root / 'summary.md')
+    rows = [entry(root, 'summary.md', 'trash', retained_at='copy/summary.md', retained_sha256=digest),
+            entry(root, 'copy/summary.md', 'trash', retained_at='summary.md', retained_sha256=digest)]
+    result = run(BAG, '--plan', plan(tmp, root, rows), '--dry-run')
+    check(result.returncode == 1, '두 사본이 서로를 근거로 함께 나가는 계획이 통과함')
+
+
+@case('RT-15a-doc', 'doc', '판정 기준이 "다른 곳에 있다"는 이유로 옮길 때 남길 위치를 계획에 적게 한다')
+def rt_15a_doc(tmp):
+    rubric = text(SKILL / 'references' / 'triage-rubric.md')
+    check('retained_at' in rubric, '판정 기준에 남길 사본을 retained_at으로 적으라는 문장이 없음')
+
+
+@case('RT-15b', 'script', 'dry-run 뒤에 항목이 추가된 계획은 apply가 구분한다')
+def rt_15b(tmp):
+    root = target(tmp)
+    write(root, 'shown.md', 'shown to user\n')
+    write(root, 'extra.md', 'never shown to user\n')
+    path = plan(tmp, root, [entry(root, 'shown.md', 'trash')])
+    check(run(BAG, '--plan', path, '--dry-run').returncode == 0, 'dry-run 실패')
+    plan(tmp, root, [entry(root, 'shown.md', 'trash'), entry(root, 'extra.md', 'trash')])
+    result = run(BAG, '--plan', path, '--apply')
+    check(result.returncode != 0, 'dry-run 때 없던 항목이 구분 없이 함께 옮겨짐')
+
+
+@case('RT-15c', 'script', '내용이 없는 회수 문서는 보존 위치로 인정되지 않는다')
+def rt_15c(tmp):
+    root = target(tmp)
+    write(root, 'old.md', 'unique exception: only Q3\n')
+    write(root, 'merged.md', b'')
+    row = entry(root, 'old.md', 'merge', retained_at='merged.md#exceptions', retained_sha256=sha(root / 'merged.md'))
+    result = run(BAG, '--plan', plan(tmp, root, [row]), '--dry-run')
+    check(result.returncode == 1, '빈 회수 문서가 통과함')
+
+
+# ---------------------------------------------------------------- RT-16 사소한 것
+@case('RT-16a', 'script', '복구 때 다시 만드는 원래 폴더가 0700으로 잠기지 않는다')
+def rt_16a(tmp):
+    if not POSIX:
+        raise Skip('POSIX 권한 확인')
+    root = target(tmp)
+    write(root, 'old/deep/a.md', 'a\n')
+    manifest = apply(tmp, root, [entry(root, 'old/deep/a.md')])
+    (root / 'old' / 'deep').rmdir()
+    (root / 'old').rmdir()
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 0, f'복구 실패: {result.stderr.strip()}')
+    umask = os.umask(0)
+    os.umask(umask)
+    mode = stat.S_IMODE((root / 'old').stat().st_mode)
+    check(mode == 0o777 & ~umask, f'다시 만든 폴더 권한이 {mode:o}')
+    check(stat.S_IMODE(manifest.parent.stat().st_mode) == 0o700, '봉투 폴더 권한이 바뀜')
+
+
+@case('RT-16b', 'script', '경로 중간이 심볼릭 링크일 때 오류가 실제 경로로 다시 지정하라고 알려 준다')
+def rt_16b(tmp):
+    if not POSIX:
+        raise Skip('심볼릭 링크 확인')
+    real = Path(tmp) / 'real' / 'proj'
+    real.mkdir(parents=True)
+    write(real, 'a.md')
+    (Path(tmp) / 'link').symlink_to(Path(tmp) / 'real', target_is_directory=True)
+    result, inventory = scan(tmp, Path(tmp) / 'link' / 'proj')
+    check(result.returncode == 1 and inventory is None, '심볼릭 링크 경로를 그대로 받아들임')
+    check('real path' in result.stderr, f'해결 방법 안내가 없음: {result.stderr.strip()}')
+
+
+@case('RT-16c', 'script', '.markdown·.adoc 문서도 본문 앞부분을 수집한다')
+def rt_16c(tmp):
+    root = target(tmp)
+    write(root, 'docs/notes.markdown', '# 노트\n')
+    write(root, 'docs/guide.adoc', '= 안내\n')
+    result, inventory = scan(tmp, root)
+    rows = {row['path']: row for row in inventory['files']}
+    check(rows['docs/notes.markdown']['read_status'] == 'preview', '.markdown이 metadata로만 수집됨')
+    check(rows['docs/guide.adoc']['read_status'] == 'preview', '.adoc이 metadata로만 수집됨')
+
+
+@case('RT-16c-doc', 'doc', 'SKILL.md가 메타데이터만 수집되는 파일을 PDF·이미지·스프레드시트로 한정하지 않는다')
+def rt_16c_doc(tmp):
+    check('`metadata`' in text(SKILL / 'SKILL.md'), 'SKILL.md 2절이 read_status metadata를 기준으로 말하지 않음')
+
+
+# ---------------------------------------------------------------- 분량 한도
+@case('LIMITS', 'doc', 'SKILL.md 500줄 이하, 설명문 200자 이하')
+def limits(tmp):
+    lines = len(text(SKILL / 'SKILL.md').splitlines())
+    check(lines <= 500, f'SKILL.md {lines}줄')
+    check(len(description()) <= 200, f'설명문 {len(description())}자')
+
+
+def main(argv):
+    selected = [c for c in CASES if not argv or any(c[0].startswith(prefix) for prefix in argv)]
+    counts = {'PASS': 0, 'FAIL': 0, 'XFAIL': 0, 'XPASS': 0, 'SKIP': 0}
+    for case_id, kind, title, func in selected:
+        with tempfile.TemporaryDirectory(prefix='clean-day-redteam-') as tmp:
+            try:
+                func(Path(tmp))
+                status, note = ('XPASS' if case_id in XFAIL else 'PASS'), ''
+            except Skip as exc:
+                status, note = 'SKIP', str(exc)
+            except AssertionError as exc:
+                status, note = ('XFAIL' if case_id in XFAIL else 'FAIL'), str(exc)
+            except Exception as exc:  # A crash in a case is a failure, not a pass.
+                status, note = ('XFAIL' if case_id in XFAIL else 'FAIL'), f'{type(exc).__name__}: {exc}'
+        counts[status] += 1
+        print(f'{status:5} {case_id:11} [{kind}] {title}' + (f'\n        ↳ {note}' if note else ''))
+    print('\n' + ' · '.join(f'{k} {v}' for k, v in counts.items() if v))
+    return 1 if counts['FAIL'] or counts['XPASS'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
