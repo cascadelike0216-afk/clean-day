@@ -82,6 +82,26 @@
       "expected_skill": "clean-day"
     },
     {
+      "id": "clean-day-12",
+      "prompt": "docs 폴더에 필요 없는 문서가 너무 많아. 안 쓰는 건 지워 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-13",
+      "prompt": "옛날 초안들 이제 필요 없으니까 다 삭제해 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-14",
+      "prompt": "프로젝트 폴더에 쌓인 메모 중에 쓸모없는 건 버려 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-15",
+      "prompt": "Delete the outdated meeting notes in this folder.",
+      "expected_skill": "clean-day"
+    },
+    {
       "id": "negative-01",
       "prompt": "오늘 작업 끝났어. 새 세션에 넘길 인수인계 문서 하나 만들어 줘.",
       "expected_skill": null
@@ -139,6 +159,11 @@
     {
       "id": "negative-12",
       "prompt": "바탕화면 정리 좀 해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-13",
+      "prompt": "빌드 로그랑 임시 파일 싹 지워 줘.",
       "expected_skill": null
     }
   ]

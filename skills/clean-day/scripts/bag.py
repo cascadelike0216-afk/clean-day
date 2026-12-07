@@ -27,9 +27,9 @@ import uuid
 sys.dont_write_bytecode = True  # Leave no cache files in the installed skill folder.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # Also found under `python -I`.
 
-from cleanup_common import (BAGS, Conflict, Invalid, canonical, checked_path, ensure_json_readable,
-                            file_data, hash_file, is_link, load_json, relative, root_path,
-                            sync_directory, write_new_json)
+from cleanup_common import (BAGS, Conflict, Invalid, canonical, checked_path, console_safe, emit,
+                            ensure_json_readable, file_data, hash_file, is_link, load_json, relative,
+                            root_path, sync_directory, write_new_json)
 
 RUN_RE = re.compile(r'\d{8}-\d{6}-[0-9a-f]{12}\Z')
 SHA_RE = re.compile(r'[0-9a-f]{64}\Z')
@@ -302,10 +302,15 @@ def _manifest(path: Path) -> tuple[Path, dict]:
     run_id = data['run_id']
     if not isinstance(run_id, str) or not RUN_RE.fullmatch(run_id):
         raise Invalid('Invalid manifest run_id')
-    root = root_path(data['target_root'])
+    moved = (f'This manifest was written for {data["target_root"]}. If that folder was renamed or moved, '
+             'put it back at that path and run --restore again')
+    try:
+        root = root_path(data['target_root'])
+    except FileNotFoundError:
+        raise Invalid(moved) from None
     expected_path = root / '_cleanup-bags' / run_id / 'manifest.json'
     if path != expected_path:
-        raise Invalid('Manifest location does not match its target_root and run_id')
+        raise Invalid(f'Manifest location does not match its target_root and run_id. {moved}')
     checked_path(root, path.relative_to(root).as_posix(), protected=False)
     if not isinstance(data['entries'], list):
         raise Invalid('Invalid manifest entries')
@@ -322,16 +327,22 @@ def _manifest(path: Path) -> tuple[Path, dict]:
     return root, data
 
 
-def _restore_preflight(root: Path, data: dict) -> tuple[list, list, list]:
+def _restore_preflight(root: Path, data: dict) -> tuple[list, list, list, list]:
     """Refuse anything that could overwrite or return altered bytes; only report what is gone."""
-    actions, missing, changed = [], [], []
+    actions, missing, changed, kept = [], [], [], []
     for entry in data['entries']:
         src = checked_path(root, entry['src'], allow_missing=True, hidden=False)
         dst = checked_path(root, entry['dst'], protected=False, allow_missing=True)
         has_src, has_dst = src.exists(), dst.exists()
         if has_src and has_dst:
-            raise Conflict(f'Original path is occupied; nothing restored: {entry["src"]}')
-        if has_dst:
+            try:  # The recorded bytes are already back (e.g. `git restore`): leave both copies alone.
+                same = hash_file(src) == entry['sha256']
+            except Invalid:
+                same = False
+            if not same:
+                raise Conflict(f'Original path is occupied; nothing restored: {entry["src"]}')
+            kept.append(entry['src'])
+        elif has_dst:
             digest, info, _ = file_data(dst)
             if digest != entry['sha256']:
                 raise Invalid(f'Hash mismatch; nothing restored: {entry["src"]}')
@@ -347,7 +358,7 @@ def _restore_preflight(root: Path, data: dict) -> tuple[list, list, list]:
                 same = False
             if not same:
                 changed.append(entry['src'])  # Something else is at the original path: leave it.
-    return actions, missing, changed
+    return actions, missing, changed, kept
 
 
 def restore_manifest(path) -> dict:
@@ -357,7 +368,7 @@ def restore_manifest(path) -> dict:
     _check_move_support()
     with _lock(root):
         root, data = _manifest(manifest_path)
-        actions, missing, changed = _restore_preflight(root, data)
+        actions, missing, changed, kept = _restore_preflight(root, data)
         journal = manifest_path.parent / 'journal.jsonl'
         try:
             for entry, src, dst in actions:
@@ -373,7 +384,7 @@ def restore_manifest(path) -> dict:
             raise error_type(f'{exc}; rerun --restore {manifest_path} to resume') from exc
         return {'manifest': str(manifest_path), 'restored': len(actions),
                 'already_original': len(data['entries']) - len(actions) - len(missing) - len(changed),
-                'missing': missing, 'changed_at_original': changed}
+                'missing': missing, 'changed_at_original': changed, 'still_in_bag': kept}
 
 
 class Parser(argparse.ArgumentParser):
@@ -389,6 +400,7 @@ def main(argv=None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true')
     mode.add_argument('--apply', action='store_true')
+    console_safe()
     try:
         args = parser.parse_args(argv)
         if args.restore:
@@ -400,7 +412,7 @@ def main(argv=None) -> int:
                       f"{len(result['changed_at_original'])} changed at the original path; see the JSON output", file=sys.stderr)
         else:
             result = execute_plan(load_plan(args.plan), apply=args.apply)
-        print(json.dumps(result, ensure_ascii=False))
+        emit(result)
         return 0
     except Conflict as exc:
         print(str(exc), file=sys.stderr)

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import stat
+import sys
 from pathlib import Path, PurePosixPath
 
 PROTECTED = {'.git', 'node_modules', '.venv', 'venv', '__pycache__', '_cleanup-bags'}
@@ -157,6 +158,23 @@ def load_json(path: Path) -> dict:
     if not isinstance(result, dict):
         raise Invalid('JSON input must be an object')
     return result
+
+
+def console_safe() -> None:
+    """A console that cannot encode a path must not turn a finished operation into a failure."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='backslashreplace')
+
+
+def emit(data: dict) -> None:
+    """Print one JSON result, as ASCII escapes when the console encoding cannot carry it."""
+    text = json.dumps(data, ensure_ascii=False)
+    try:
+        text.encode(sys.stdout.encoding or 'utf-8')
+    except (UnicodeError, LookupError):
+        text = json.dumps(data)
+    print(text)
 
 
 def sync_directory(path: Path) -> None:

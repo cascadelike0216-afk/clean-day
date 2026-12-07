@@ -56,9 +56,10 @@ def write(root, rel, data=b'reviewed content\n'):
     return path
 
 
-def run(script, *args, python_args=('-B',), prelude=None):
+def run(script, *args, python_args=('-B',), prelude=None, extra_env=None):
     """Run a skill script. `prelude` is Python source executed before the script (platform mocks)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+    env.update(extra_env or {})
     if prelude:
         code = (prelude + '\nimport os, runpy, sys\nscript = sys.argv[1]; sys.argv = sys.argv[1:]\n'
                 'sys.path.insert(0, os.path.dirname(script))\nrunpy.run_path(script, run_name="__main__")\n')
@@ -402,6 +403,21 @@ def rt_11b(tmp):
     check(sum(1 for c in cases if c.get('expected_skill') is None) >= 10, '음성 사례가 10건 미만')
 
 
+@case('RT-11c', 'doc', '설명문이 문서를 지워 달라는 요청을 밀어내지 않고, 트리거 평가에 그런 요청이 있다')
+def rt_11c(tmp):
+    desc = description()
+    use, _, exclude = desc.rpartition('쓴다.')
+    check(use and '삭제' not in exclude, '설명문의 제외 목록에 "삭제"가 있어 문서 삭제 요청이 다른 곳으로 간다')
+    check('복구 가능한 봉투' in desc, '설명문이 지우지 않고 복구 가능한 봉투로 옮긴다는 점을 말하지 않음')
+    cases = json.loads(repo_file('evals/trigger-evals.json'))['cases']
+    wants_delete = ('삭제', '지워', '버려', 'delete')
+    asked = [c for c in cases if c.get('expected_skill') == 'clean-day'
+             and any(w in c['prompt'].lower() for w in wants_delete)]
+    check(len(asked) >= 3, f'문서를 지워 달라는 양성 사례가 {len(asked)}건')
+    check(any(c.get('expected_skill') is None and '로그' in c['prompt'] and any(w in c['prompt'] for w in wants_delete)
+              for c in cases), '로그·캐시 삭제 음성 사례가 없음')
+
+
 # ---------------------------------------------------------------- RT-12 자매 스킬 전제
 @case('RT-12a', 'doc', '판단 시나리오가 이 스킬에 없는 개념을 기대하지 않는다')
 def rt_12a(tmp):
@@ -547,6 +563,106 @@ def rt_16c(tmp):
 @case('RT-16c-doc', 'doc', 'SKILL.md가 메타데이터만 수집되는 파일을 PDF·이미지·스프레드시트로 한정하지 않는다')
 def rt_16c_doc(tmp):
     check('`metadata`' in text(SKILL / 'SKILL.md'), 'SKILL.md 2절이 read_status metadata를 기준으로 말하지 않음')
+
+
+# ---------------------------------------------------------------- RT-17 옮겨진 대상 폴더 (2회차 추가)
+@case('RT-17a', 'script', '대상 폴더 이름을 바꾼 뒤의 복구 실패가 원인과 해결 방법을 알려 준다')
+def rt_17a(tmp):
+    root = target(tmp, 'notes')
+    write(root, 'a.md', 'a\n')
+    manifest = apply(tmp, root, [entry(root, 'a.md')])
+    moved = Path(tmp) / 'notes-2026'
+    root.rename(moved)
+    result = run(BAG, '--restore', moved / manifest.relative_to(root))
+    check(result.returncode == 1 and not (moved / 'a.md').exists(), '옮겨진 폴더에서 복구가 실행됨')
+    check(str(root) in result.stderr and 'renamed or moved' in result.stderr,
+          f'원래 경로와 해결 방법을 알리지 않음: {result.stderr.strip()}')
+    moved.rename(root)
+    back = run(BAG, '--restore', manifest)
+    check(back.returncode == 0 and (root / 'a.md').read_bytes() == b'a\n', '원래 경로로 되돌린 뒤에도 복구 실패')
+
+
+@case('RT-17b', 'doc', 'CLI 계약이 대상 폴더를 옮기면 복구할 수 없다는 한계를 적는다')
+def rt_17b(tmp):
+    check('이름을 바꾸거나 옮겼' in text(SKILL / 'references' / 'cli-contract.md'), '한계가 문서에 없음')
+
+
+# ---------------------------------------------------------------- RT-18 원래 자리에 같은 파일이 이미 있음
+@case('RT-18a', 'script', '원래 자리에 같은 내용이 이미 돌아와 있어도 나머지는 복구된다')
+def rt_18a(tmp):
+    root = target(tmp)
+    write(root, 'tracked.md', 'tracked\n')
+    write(root, 'scratch/only-copy.md', 'only copy\n')
+    manifest = apply(tmp, root, [entry(root, 'tracked.md', 'trash'), entry(root, 'scratch/only-copy.md', 'trash')])
+    write(root, 'tracked.md', 'tracked\n')  # e.g. `git restore .` brought the tracked file back
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 0, f'복구가 통째로 거부됨: {result.stderr.strip()}')
+    check((root / 'scratch/only-copy.md').read_bytes() == b'only copy\n', '봉투에만 있던 파일이 돌아오지 않음')
+    check((root / 'tracked.md').read_bytes() == b'tracked\n', '원래 자리 파일을 건드림')
+    check('tracked.md' in json.loads(result.stdout).get('still_in_bag', []), '봉투에 남은 사본을 결과에 알리지 않음')
+    check((manifest.parent / 'trash' / 'tracked.md').exists(), '봉투 안 사본을 지움')
+
+
+@case('RT-18b', 'script', '원래 자리에 다른 내용의 파일이 생겼으면 여전히 아무것도 복구하지 않는다(유지 확인)')
+def rt_18b(tmp):
+    root = target(tmp)
+    write(root, 'a.md', 'a\n')
+    write(root, 'b.md', 'b\n')
+    manifest = apply(tmp, root, [entry(root, 'a.md'), entry(root, 'b.md')])
+    write(root, 'b.md', 'new user content\n')
+    result = run(BAG, '--restore', manifest)
+    check(result.returncode == 2 and not (root / 'a.md').exists(), '충돌이 있는데 일부를 복구함')
+    check((root / 'b.md').read_bytes() == b'new user content\n', '새 파일을 덮어씀')
+
+
+@case('RT-18c', 'doc', 'SKILL.md가 이전 실행의 manifest를 찾는 방법과 충돌 시 할 일을 말한다')
+def rt_18c(tmp):
+    skill = text(SKILL / 'SKILL.md')
+    check('_cleanup-bags/*/manifest.json' in skill, '이전 실행의 manifest를 찾는 방법이 없음')
+    check('종료 코드 `2`' in skill, '원복 충돌 때 할 일이 없음')
+
+
+# ---------------------------------------------------------------- RT-19 출력 인코딩
+@case('RT-19', 'script', '콘솔 인코딩이 경로를 담지 못해도 끝난 작업이 실패로 보고되지 않는다')
+def rt_19(tmp):
+    root = target(tmp, '대상 폴더')
+    write(root, '보고서.md', '본문\n')
+    env = {'PYTHONIOENCODING': 'cp1252'}
+    out = Path(tmp) / 'inv.json'
+    scanned = run(SCAN, root, '--out', out, extra_env=env)
+    check(scanned.returncode == 0 and out.exists(), f'scan 종료 코드 {scanned.returncode}: {scanned.stderr.strip()[-200:]}')
+    stale = dict(entry(root, '보고서.md'), sha256='0' * 64)
+    failed = run(BAG, '--plan', plan(tmp, root, [stale], 'stale.json'), extra_env=env)
+    check(failed.returncode == 1 and 'Source changed' in failed.stderr and 'Traceback' not in failed.stderr,
+          f'오류 메시지 출력이 깨짐: {failed.stderr.strip()[-200:]}')
+    applied = run(BAG, '--plan', plan(tmp, root, [entry(root, '보고서.md')]), '--apply', extra_env=env)
+    check(applied.returncode == 0, f'이동은 됐는데 종료 코드 {applied.returncode}: {applied.stderr.strip()[-200:]}')
+    manifest = Path(json.loads(applied.stdout)['manifest'])
+    check(manifest.is_file(), '결과의 manifest 경로를 읽을 수 없음')
+    restored = run(BAG, '--restore', manifest, extra_env=env)
+    check(restored.returncode == 0 and (root / '보고서.md').exists(), f'복구 종료 코드 {restored.returncode}')
+
+
+# ---------------------------------------------------------------- RT-20 UTF-8이 아닌 파일명
+@case('RT-20', 'script', 'UTF-8이 아닌 파일명 하나 때문에 스캔 전체가 실패하지 않는다')
+def rt_20(tmp):
+    if not POSIX:
+        raise Skip('바이트 파일명 확인')
+    root = target(tmp)
+    for i in range(3):
+        write(root, f'docs/note-{i}.md', f'note {i}\n')
+    raw_root = os.fsencode(root)
+    with open(os.path.join(raw_root, b'docs', '회의록.md'.encode('euc-kr')), 'wb') as stream:
+        stream.write(b'legacy name\n')
+    os.mkdir(os.path.join(raw_root, '옛자료'.encode('euc-kr')))
+    with open(os.path.join(raw_root, '옛자료'.encode('euc-kr'), b'inside.md'), 'wb') as stream:
+        stream.write(b'inside\n')
+    result, inventory = scan(tmp, root)
+    check(inventory is not None, f'inventory가 만들어지지 않음: {result.stderr.strip()[-200:]}')
+    check(result.returncode == 1, '읽지 못한 이름이 있는데 완전한 목록처럼 종료함')
+    paths = {row['path'] for row in inventory['files']}
+    check({'docs/note-0.md', 'docs/note-1.md', 'docs/note-2.md'} <= paths, '정상 문서가 목록에서 빠짐')
+    check(len(inventory['errors']) >= 2, f"읽지 못한 이름을 errors에 남기지 않음: {inventory['errors']}")
 
 
 # ---------------------------------------------------------------- 분량 한도
