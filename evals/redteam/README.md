@@ -53,3 +53,4 @@ python3 -B evals/redteam/run_cases.py
 | 회차 | PASS | FAIL | XFAIL | 비고 |
 |---|---|---|---|---|
 | 0 (수정 전) | 4 | 30 | 1 | PASS 4건은 "고친 뒤에도 유지돼야 하는 동작" 확인용(RT-01c, RT-05a, RT-09b, RT-15a) |
+| 1 | 35 | 0 | 1 | 0회차의 35개가 34 PASS · 1 XFAIL이 됐고, 자체 점검에서 찾은 회귀 사례 RT-03d를 더해 고쳤다. 기존 tests 34개 통과. 에이전트 관찰은 `agent-trials.md`의 회차별 결과 참조 |
