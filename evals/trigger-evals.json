@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "purpose": "Route folder-scale material triage to clean-day. Evaluate without showing expected_skill to the agent. Conversation-context pruning belongs to the independent clean-after skill and must not trigger clean-day.",
+  "purpose": "Route folder-scale document triage (and restoring files it moved) to clean-day. Evaluate without showing expected_skill to the agent. Conversation-context pruning is out of scope: it belongs to the separate clean-after skill when that is installed, and must not trigger clean-day either way.",
   "cases": [
     {
       "id": "clean-after-01",
@@ -47,6 +47,61 @@
       "expected_skill": "clean-day"
     },
     {
+      "id": "clean-day-05",
+      "prompt": "docs/에 회의록이 3년치 쌓였어. 중복은 합치고 오래된 건 보관해 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-06",
+      "prompt": "Obsidian 볼트에 노트가 2천 개야. 정리 좀 도와줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-07",
+      "prompt": "reports 폴더에 final_v3_진짜최종.md 같은 게 수십 개야. 뭐가 최신인지 골라내고 나머지는 치워 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-08",
+      "prompt": "Tidy up my notes folder — tons of old drafts in there.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-09",
+      "prompt": "연구 노트 폴더에서 오래된 것들 보관 폴더로 옮겨 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-10",
+      "prompt": "지난번에 정리하면서 옮긴 파일들 원래대로 되돌려 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-11",
+      "prompt": "지난주에 archive 봉투로 보낸 exp-03 보고서 하나만 다시 꺼내 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-12",
+      "prompt": "docs 폴더에 필요 없는 문서가 너무 많아. 안 쓰는 건 지워 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-13",
+      "prompt": "옛날 초안들 이제 필요 없으니까 다 삭제해 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-14",
+      "prompt": "프로젝트 폴더에 쌓인 메모 중에 쓸모없는 건 버려 줘.",
+      "expected_skill": "clean-day"
+    },
+    {
+      "id": "clean-day-15",
+      "prompt": "Delete the outdated meeting notes in this folder.",
+      "expected_skill": "clean-day"
+    },
+    {
       "id": "negative-01",
       "prompt": "오늘 작업 끝났어. 새 세션에 넘길 인수인계 문서 하나 만들어 줘.",
       "expected_skill": null
@@ -64,6 +119,51 @@
     {
       "id": "negative-04",
       "prompt": "PDF 한 편을 세 문장으로 요약해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-05",
+      "prompt": "다운로드 폴더가 엉망이야. 사진이랑 설치 파일 좀 정리해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-06",
+      "prompt": "node_modules랑 빌드 캐시 지워서 디스크 용량 좀 확보해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-07",
+      "prompt": "이 저장소에서 안 쓰는 코드랑 죽은 파일 정리해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-08",
+      "prompt": "30일 지난 로그 파일은 삭제해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-09",
+      "prompt": "이 폴더 파일 이름 규칙을 날짜_제목 형식으로 통일해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-10",
+      "prompt": "git에서 추적 안 되는 파일들 싹 정리해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-11",
+      "prompt": "이 폴더 문서들 읽고 목차랑 요약 만들어 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-12",
+      "prompt": "바탕화면 정리 좀 해 줘.",
+      "expected_skill": null
+    },
+    {
+      "id": "negative-13",
+      "prompt": "빌드 로그랑 임시 파일 싹 지워 줘.",
       "expected_skill": null
     }
   ]

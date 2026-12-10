@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 from collections import defaultdict
 from datetime import datetime, timezone
 import json
@@ -11,13 +12,15 @@ from pathlib import Path
 import stat
 import sys
 
-from cleanup_common import (Conflict, Invalid, checked_path, denied, file_data,
+sys.dont_write_bytecode = True  # Leave no cache files in the installed skill folder.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # Also found under `python -I`.
+
+from cleanup_common import (Conflict, Invalid, checked_path, console_safe, denied, emit, file_data,
                             is_link, relative, root_path, write_new_json)
 
-TEXT_EXTENSIONS = {'.md', '.txt', '.rst', '.csv', '.tsv', '.json', '.jsonl', '.yaml',
-                   '.yml', '.toml', '.xml', '.html', '.htm', '.py', '.js', '.ts',
-                   '.jsx', '.tsx', '.css', '.sql', '.ini', '.cfg', '.log', '.tex'}
-PREVIEW_BYTES = 65536
+# Prose documents only. Data, configuration and code are listed with metadata, never copied.
+TEXT_EXTENSIONS = {'.md', '.markdown', '.mdx', '.txt', '.rst', '.adoc', '.org', '.tex', '.html', '.htm'}
+PREVIEW_BYTES = 2048
 
 
 def inventory(target: str) -> dict:
@@ -27,8 +30,17 @@ def inventory(target: str) -> dict:
               'files': [], 'duplicate_groups': [], 'skipped': [], 'errors': []}
     duplicates = defaultdict(list)
 
+    def shown(text):  # Names that are not valid UTF-8 cannot be stored in JSON as they are.
+        return text.encode('utf-8', 'backslashreplace').decode('utf-8')
+
     def walk_error(exc):
-        result['errors'].append({'path': str(exc.filename), 'error': str(exc)})
+        result['errors'].append({'path': shown(str(exc.filename)), 'error': shown(str(exc))})
+
+    def unreadable_name(rel):
+        if shown(rel) == rel:
+            return False
+        result['errors'].append({'path': shown(rel), 'error': 'Name is not valid UTF-8; left out of the inventory'})
+        return True
 
     def skip(path, rel, name):
         try:
@@ -46,13 +58,13 @@ def inventory(target: str) -> dict:
         for name in sorted(dirs):
             path = directory / name
             rel = path.relative_to(root).as_posix()
-            if not skip(path, rel, name):
+            if not unreadable_name(rel) and not skip(path, rel, name):
                 allowed.append(name)
         dirs[:] = allowed
         for name in sorted(names):
             path = directory / name
             rel = path.relative_to(root).as_posix()
-            if skip(path, rel, name):
+            if unreadable_name(rel) or skip(path, rel, name):
                 continue
             item = {'path': rel, 'extension': path.suffix.lower(),
                     'read_status': 'unread', 'priority_hints': []}
@@ -64,14 +76,14 @@ def inventory(target: str) -> dict:
                     continue
                 text = path.suffix.lower() in TEXT_EXTENSIONS
                 digest, info, prefix = file_data(path, preview_limit=PREVIEW_BYTES if text else 0)
+                truncated = text and info.st_size > PREVIEW_BYTES
                 item.update(size=info.st_size, mtime_ns=info.st_mtime_ns, sha256=digest,
                             read_status='preview' if text else 'metadata',
-                            content_complete=text and info.st_size <= PREVIEW_BYTES,
-                            truncated=text and info.st_size > PREVIEW_BYTES,
-                            decode_errors=False)
+                            content_complete=text and not truncated,
+                            truncated=truncated, decode_errors=False)
                 if text:
-                    try:
-                        preview = prefix.decode('utf-8')
+                    try:  # A character cut by the preview boundary is not a decoding error.
+                        preview = codecs.getincrementaldecoder('utf-8')().decode(prefix, final=not truncated)
                     except UnicodeDecodeError:
                         preview = prefix.decode('utf-8', errors='replace')
                         item['decode_errors'] = True
@@ -83,7 +95,8 @@ def inventory(target: str) -> dict:
                 if any(word in name.lower() for word in ('plan', 'summary', 'draft', 'report', '초안', '정리')):
                     item['priority_hints'].append('review_named_document')
                 item['priority_score'] = len(item['priority_hints'])
-                duplicates[digest].append(rel)
+                if info.st_size:  # Empty files share one hash without being copies of anything.
+                    duplicates[digest].append(rel)
             except (OSError, Invalid) as exc:
                 item['error'] = str(exc)
                 result['errors'].append({'path': rel, 'error': str(exc)})
@@ -101,6 +114,7 @@ def main(argv=None) -> int:
     parser = Parser(description=__doc__)
     parser.add_argument('target_dir')
     parser.add_argument('--out', required=True, help='New JSON file outside target_dir')
+    console_safe()
     try:
         args = parser.parse_args(argv)
         root = root_path(args.target_dir, absolute=False)
@@ -115,8 +129,7 @@ def main(argv=None) -> int:
             raise Conflict(f'Output already exists: {output}')
         data = inventory(str(root))
         write_new_json(output, data)
-        print(json.dumps({'inventory': str(output), 'files': len(data['files']),
-                          'errors': len(data['errors'])}, ensure_ascii=False))
+        emit({'inventory': str(output), 'files': len(data['files']), 'errors': len(data['errors'])})
         if data['errors']:
             print(f"Incomplete inventory: {len(data['errors'])} file or directory errors; see output JSON", file=sys.stderr)
         return 1 if data['errors'] else 0

@@ -138,9 +138,10 @@ python3 skills/clean-day/scripts/bag.py --restore <bag_run_dir>/manifest.json
 ```
 
 - `--plan`만 주면 기본 동작은 dry-run입니다.
-- 스캔 미리보기는 읽기 우선순위를 정하는 자료입니다. 보존 가치를 자동 판정하지 않습니다.
+- 스캔 미리보기는 읽기 우선순위를 정하는 자료입니다. 보존 가치를 자동 판정하지 않습니다. 문서 확장자의 앞부분 2KB만 담고, 데이터·설정·코드는 본문을 복사하지 않습니다.
+- 이름이 `.`으로 시작하는 파일·폴더(`.git`, `.env`, `.claude`, `.github` 등)는 스캔과 이동에서 항상 빠집니다.
 - 이동 전 원본 해시와 통합 문서의 해시를 확인합니다. 검토 후 바뀐 파일은 이동하지 않습니다.
-- 복구할 위치에 새 파일이 있거나 봉투 내용이 변경됐다면 덮어쓰지 않고 중단합니다.
+- 복구는 실행 단위입니다. 원래 자리에 다른 내용의 파일이 생겼거나 봉투 안 내용이 바뀌었으면 덮어쓰지 않고 중단합니다. 대상 폴더의 이름을 바꾸거나 옮겼다면 원래 경로로 되돌린 뒤 복구합니다. 봉투에서 이미 사라진 파일과 꺼내서 고친 파일은 건너뛰고 결과에 알리며, 나머지는 복구합니다.
 - 복구는 이동한 원본을 되돌립니다. 새 통합 문서를 지우거나 프로젝트 전체를 과거로 되돌리는 기능은 아닙니다.
 
 계획 JSON, 보호 경로, 오류 코드, 중단 후 복구는 [실행 계약](skills/clean-day/references/cli-contract.md)을 확인합니다.
@@ -149,7 +150,8 @@ python3 skills/clean-day/scripts/bag.py --restore <bag_run_dir>/manifest.json
 ## 지원 범위
 
 로컬 파일의 실제 이동은 Linux와 Windows에서 덮어쓰기 없는 이동 기능을 사용할 수 있을 때만 수행합니다.
-**자동 실행 검증은 Linux에서 완료했으며 Windows 실행은 미검증입니다.** 다른 OS와 다른 파일시스템으로의 이동은 중단합니다.
+**자동 실행 검증은 Linux에서 완료했으며 Windows 실행은 미검증입니다.** macOS 등 다른 OS에서는 스캔·진단까지만 되고 이동 계획 검증(dry-run)부터 실패합니다. 이때 파일을 수동으로 옮기지 마세요. 다른 파일시스템으로의 이동도 중단합니다.
+git 저장소에서는 옮긴 파일이 git에 삭제로 보이고, `_cleanup-bags/`는 미추적 폴더라 `git clean -fd`에 지워질 수 있습니다.
 정리 중 다른 프로그램의 대상 파일 편집·동기화는 멈춰야 합니다.
 디스크 고장이나 적대적인 동시 변경까지 보장하는 백업 제품은 아닙니다.
 
@@ -165,6 +167,7 @@ python3 -B -m unittest discover -s tests -v
 - [검수 기록](evals/validation-report.md)
 - [트리거 평가 사례](evals/trigger-evals.json)
 - [판단·복구 시나리오](evals/safety-scenarios.md)
+- [레드팀 재현 사례와 실행기](evals/redteam/README.md): `python3 -B evals/redteam/run_cases.py`
 - [재발 방지용 AGENTS.md 문구](snippets/agents-md-prevention.md)
 
 테스트 통과는 실제 자료의 의미 분류가 모두 옳다는 뜻이 아닙니다. 본문 검토와 사용자 승인은 별도로 필요합니다.

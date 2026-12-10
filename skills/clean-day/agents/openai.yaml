@@ -1,4 +1,4 @@
 interface:
   display_name: "대청소 · clean-day"
-  short_description: "쌓인 AI 자료를 읽기 전용으로 진단해 쓸 내용을 건지고 승인 후 분리수거 봉투로만 정리"
+  short_description: "쌓인 문서·노트·AI 산출물을 읽기 전용으로 진단해 쓸 내용을 건지고 승인 후 분리수거 봉투로만 정리"
   default_prompt: "$clean-day 날 잡고 이 폴더 또는 Work Library에 쌓인 자료를 먼저 읽기 전용으로 진단하고, 건져 둘 내용과 분리수거 봉투 계획을 보여 주세요."
