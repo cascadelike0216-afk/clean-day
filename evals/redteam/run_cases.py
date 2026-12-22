@@ -907,6 +907,11 @@ def rt_25d(tmp):
         return  # helper가 로컬 계획의 필드도 받으면 문서 안내는 필요 없다.
     check(_rule('library-contract.md', '`retained`', '`retained_at`', '`trash`'),
           '판정 기준대로 retained_at을 쓰면 거부되는데, 대신 쓸 필드가 계약에 없음')
+    section = text(SKILL / 'references' / 'library-contract.md').split('## 계획과 봉인', 1)[1]
+    example = json.loads(re.search(r'```json\n(.*?)\n```', section, re.S).group(1))
+    check('retained' in example['entries'][0], '계약의 예시에 남기는 사본을 적는 칸이 없음(예시를 따라 쓰면 그 사본을 확인하지 않는다)')
+    copied = _library_seal(tmp, edit=lambda data: (data.clear(), data.update(example)))[0]
+    check(copied.returncode == 0, f'계약의 예시 구조가 거부됨: {copied.stderr.strip()}')
 
 
 @case('RT-25e', 'script', 'Library 계획에 원본 해시를 넣으면 스냅샷에도 필요하다는 것을 문서가 알린다')

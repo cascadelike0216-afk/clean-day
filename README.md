@@ -146,7 +146,7 @@ git 저장소에서는 옮긴 파일이 git에 삭제로 보이고, `_cleanup-ba
 python3 -B -m unittest discover -s tests -v
 ```
 
-로컬 파일 동작 테스트 **34개**와 Library 계획 검증 테스트 **40개**, 총 **74개**를 제공합니다.
+로컬 파일 동작 테스트 **34개**와 Library 계획 검증 테스트 **41개**, 총 **75개**를 제공합니다.
 한글·동명·바이너리 파일, 보호 경로, 변경된 해시, 충돌, 중단 후 복구, JSON 크기 경계를 검사합니다.
 
 - [검수 기록](evals/validation-report.md)

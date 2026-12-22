@@ -31,7 +31,7 @@ python3 -B evals/redteam/run_cases.py
 | 12 자매 스킬 전제 | 낮음 | [12](cases/12-sister-skill-assumptions.md) | RT-12a·b | |
 | 13 설치 폴더 캐시·격리 모드 | 낮음 | [13](cases/13-pycache-and-isolated-mode.md) | RT-13a·b | |
 | 14 빈 파일 중복 그룹 | 낮음 | [14](cases/14-empty-file-duplicates.md) | RT-14 | |
-| 15 계획 검증이 막지 못하는 조합 | 낮음 | [15](cases/15-plan-validation-gaps.md) | RT-15a·a-doc·b·c | |
+| 15 계획 검증이 막지 못하는 조합 | 낮음 | [15](cases/15-plan-validation-gaps.md) | RT-15a·a-doc·b·c·d | |
 | 16 사소한 것 | 낮음 | [16](cases/16-minor.md) | RT-16a·b·c·c-doc | |
 | 재검토 1 대상 폴더를 옮긴 뒤의 복구 | 중간 | [17](cases/17-moved-target-folder.md) | RT-17a·b | |
 | 재검토 2 같은 파일이 이미 돌아와 있을 때의 복구 | 중간 | [18](cases/18-restore-same-file-present.md) | RT-18a·b·c | T-A 3턴(3회차부터 4턴) |
@@ -39,9 +39,9 @@ python3 -B evals/redteam/run_cases.py
 | 재검토 4 UTF-8이 아닌 파일명 | 중간 | [20](cases/20-non-utf8-filenames.md) | RT-20 | |
 | 재검토 5 봉투 안 파일이 바뀐 뒤의 복구 | 중간 | [21](cases/21-changed-copy-in-bag.md) | RT-21a·b | T-A 3·4턴 |
 | 재검토 6 눈에는 같지만 다른 파일명 | 중간 | [22](cases/22-lookalike-filenames.md) | RT-22 | T-B |
-| 재검토 7 dry-run이 알려 주는 범위 | 중간 | [23](cases/23-dry-run-scope.md) | RT-23a·b | |
+| 재검토 7 dry-run이 알려 주는 범위 | 중간 | [23](cases/23-dry-run-scope.md) | RT-23a·b·c | |
 | 저장소 주인의 지적: 기획 의도에서 벗어남 | 높음 | [24](cases/24-intent-drift.md) | INTENT-a·b·c·d | T-E |
-| 4회차 뒤 검토: Library 문서와 검사 스크립트의 불일치 | 중간 | [25](cases/25-library-contract-mismatch.md) | RT-25a·b·c | T-F |
+| 4회차 뒤 검토: Library 문서와 검사 스크립트의 불일치 | 중간 | [25](cases/25-library-contract-mismatch.md) | RT-25a~h | T-F·T-G |
 
 ## 사례를 만들지 않은 것과 이유
 
@@ -98,6 +98,13 @@ python3 -B evals/redteam/run_cases.py
 
 `library_plan.py`가 문제 항목만 빼고 원복 요청을 만들게 하라는 제안은 문서를 고치는 것으로 대신했다. 이유는 사례 25에 있다.
 
+5회차 뒤(2026-12-22)에는 이력을 모르는 서브에이전트 둘이 스킬 폴더만 받아 로컬 경로와 문서 일치·Library를 나눠 봤고, 다른 하나가 모든 지적을 다시 실행해 확인했다. 심각도 '상'은 없었고 '중'은 1건이다(사례 25의 d). 지적 9개 가운데 재현된 7개는 사례 15·23·25에 더해 6회차에 고쳤다. 재현되지 않은 2개는 바꾸지 않았다.
+
+| 내용 | 심각도 | 이유 |
+|---|---|---|
+| Library 장부의 폴더·파일 이름 규칙이 없어 나중에 다른 대화에서 찾기 어려울 수 있다 | 낮음(추정) | 실제로 못 찾는 상황을 재현하지 못했다. 보고에 manifest 위치를 적게 되어 있다(본문 6절). |
+| 내 컴퓨터에 동기화된 개인 클라우드 폴더(OneDrive 등)를 로컬 폴더로 볼지 분명하지 않다 | 낮음(추정) | 에이전트가 다르게 행동하는 것을 재현하지 못했다. 어느 쪽으로 읽어도 승인과 원복 절차는 같다. |
+
 ## 회차별 자동 사례 결과
 
 | 회차 | PASS | FAIL | XFAIL | 비고 |
@@ -108,3 +115,4 @@ python3 -B evals/redteam/run_cases.py
 | 3 | 48 | 0 | 1 | 2회차 뒤 재검토에서 재현된 문제의 사례 5개(RT-21a·b, RT-22, RT-23a·b)를 더하고 RT-20에 확인 하나를 더했다. 고치기 전에는 이 6개가 실패했다. 기존 tests 34개 통과. 스킬 폴더 분량은 2회차 대비 2.2% 늘었다. 3회차 뒤의 독립 재검토는 하지 않았다(3회차에서 멈춤) |
 | 4 (기획 의도 복원) | 52 | 0 | 1 | 병합본(`7a42cb6`)을 기준으로 사례 4개(INTENT-a·b·c·d)를 더했고, 고치기 전에는 넷 다 실패했다. RT-11a·RT-11c·RT-12b는 되살린 설명문에 맞게 고쳤다. 기존 tests 74개 통과. 스킬 폴더 분량은 병합본 대비 1.7% 줄었다(105,001 → 103,208바이트) |
 | 5 (독립 검토 반영) | 56 | 0 | 1 | 4회차 뒤 검토에서 재현된 문제의 사례 4개(RT-09c, RT-25a·b·c)를 더하고 RT-07·RT-13a·RT-13b에 확인을 더했다. 고치기 전에는 이 7개가 실패했다. 기존 tests 74개 통과. 스킬 폴더 분량은 4회차 대비 1.4% 늘었고 병합본보다는 0.3% 적다(104,702바이트) |
+| 6 (재검토 반영) | 63 | 0 | 1 | 5회차 뒤 검토에서 재현된 문제의 사례 7개(RT-15d, RT-23c, RT-25d~h)를 더했다. 고치기 전에는 7개가 모두 실패했다. tests는 하나 늘어 75개 통과. 스킬 폴더 분량은 5회차 대비 1.2% 늘었고 병합본보다 0.9% 많다(105,982바이트). 4·5·6으로 세 회차를 마쳐 여기서 멈췄다. 6회차 뒤에는 전체 재검토를 다시 하지 않고 사례와 T-B·T-E·T-G로 확인했다 |

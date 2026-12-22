@@ -41,22 +41,23 @@ Python은 네트워크 요청·로그인·Library 변경을 하지 않는다. �
   "bag_root": "/_cleanup-bags/run-001",
   "entries": [{
     "library_file_id": "<실제 Library ID>",
-    "name": "report.md",
+    "name": "report (1).md",
     "version": null,
     "file_id": "<실제 backing 파일 ID>",
     "source_folder": {"id": "<원래 부모 ID>", "path": "/docs"},
-    "destination_folder": {"id": "<실제 봉투 폴더 ID>", "path": "/_cleanup-bags/run-001/archive/docs"},
-    "bag": "archive",
+    "destination_folder": {"id": "<실제 봉투 폴더 ID>", "path": "/_cleanup-bags/run-001/trash/docs"},
+    "bag": "trash",
     "read_status": "full",
-    "reason": "현재 사용은 끝났으나 재현 근거를 보존함",
-    "evidence": ["본문 전체와 현재 결정 기록을 대조함"]
+    "reason": "report.md와 내용이 같은 사본이라 고유 정보가 없음",
+    "evidence": ["두 파일의 본문 전체를 대조함"],
+    "retained": {"library_file_id": "<남기는 파일의 Library ID>", "file_id": "<남기는 파일의 backing 파일 ID>", "version": null}
   }]
 }
 ```
 
 봉투에는 원래 부모의 전체 Library 경로를 붙여 동명 파일의 경로를 구분한다.
 같은 부모 아래에 같은 이름이 여러 개이면 기존 이름을 자동 변경하지 말고 보류한다.
-`merge`에는 `retained`로 실제 보존 파일의 Library ID·현재 backing ID·숫자 버전(없으면 null)을 추가한다. 남기는 사본이 있는 `archive`·`trash`에도 로컬 계획의 `retained_at` 대신 `retained`를 쓴다.
+`retained`는 실제 보존 파일의 Library ID·현재 backing ID·숫자 버전(없으면 null)이며 로컬 계획의 `retained_at`에 해당한다. `merge`에는 반드시, `archive`·`trash`에는 남기는 사본이 있을 때 적는다.
 보존 파일은 이미 저장·검수됐고, 정리 봉투 밖에 있으며, 원본 이동 목록에 포함되지 않아야 한다. 원본을 덮어쓰지 않는다.
 `sha256`은 선택 필드다. 계획에 넣었으면 스냅샷의 같은 파일에도 지금 잰 값을 넣는다. 빠지면 내용이 바뀐 것으로 보고 거부된다.
 
