@@ -12,12 +12,16 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
 import unicodedata
 
-from cleanup_common import (Conflict, Invalid, canonical, ensure_json_readable,
+sys.dont_write_bytecode = True  # Leave no cache files in the installed skill folder.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # Also found under `python -I`.
+
+from cleanup_common import (Conflict, Invalid, canonical, console_safe, ensure_json_readable,
                             load_json, write_new_json)
 
 BACKEND = 'chatgpt_library'
@@ -326,6 +330,7 @@ def main(argv=None):
     parser.add_argument('--snapshot')
     parser.add_argument('--direction', choices=['apply', 'restore'])
     parser.add_argument('--out', required=True, help='New output file; never overwritten')
+    console_safe()
     try:
         args = parser.parse_args(argv)
         if args.seal:

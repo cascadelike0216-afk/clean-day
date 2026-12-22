@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -24,6 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 SKILL = Path(os.environ.get('CLEANUP_SKILL_ROOT') or REPO / 'skills' / 'clean-day').resolve()
 SCAN = SKILL / 'scripts' / 'scan.py'
 BAG = SKILL / 'scripts' / 'bag.py'
+LIB = SKILL / 'scripts' / 'library_plan.py'
 POSIX = os.name == 'posix'
 CASES = []
 XFAIL = {'RT-15b'}  # 고치지 않기로 한 사례. cases/15 문서에 이유가 있다.
@@ -115,6 +117,11 @@ def description():
             break
         lines.append(line.strip())
     return ' '.join(x for x in lines if x)
+
+
+def body():
+    """frontmatter를 뺀 SKILL.md 본문."""
+    return text(SKILL / 'SKILL.md').split('---', 2)[2]
 
 
 def repo_file(rel):
@@ -311,11 +318,14 @@ def rt_06(tmp):
 
 
 # ---------------------------------------------------------------- RT-07 링크
-@case('RT-07', 'doc', 'SKILL.md가 깨질 링크를 계획에 적고 사용자가 정하게 한다')
+@case('RT-07', 'doc', '링크만 걸린 문서는 내용으로 판정하고, 깨질 링크를 계획에 적어 함께 승인받게 한다')
 def rt_07(tmp):
     skill = text(SKILL / 'SKILL.md')
     check('깨질 참조를 계획에' in skill, '깨질 참조를 계획에 적으라는 문장이 없음')
     check('안전하게 유지할 수 없으면 해당 파일을 보류하라' not in skill, '링크가 깨지면 무조건 보류하라는 문장이 남음')
+    check('제외한 폴더' in skill and '심볼릭 링크에서 오는 참조' in skill, '제외한 폴더와 심볼릭 링크의 참조를 점검하라는 문장이 없음')
+    rubric = text(SKILL / 'references' / 'triage-rubric.md')
+    check('원래 경로의 의존성도 없음' not in rubric, '판정 기준은 링크만 걸린 문서도 trash로 보내지 못하게 해 SKILL.md와 어긋남')
 
 
 # ---------------------------------------------------------------- RT-08 파일명
@@ -375,6 +385,13 @@ def rt_09b(tmp):
     check(rows['cp949.txt']['decode_errors'] and rows['broken-long.txt']['decode_errors'], '깨진 파일을 정상으로 표시함')
 
 
+@case('RT-09c', 'doc', '판정 기준이 UTF-8로 안 읽힌 문서를 손상으로 보류하지 않고 다른 인코딩으로 다시 읽게 한다')
+def rt_09c(tmp):
+    rubric = text(SKILL / 'references' / 'triage-rubric.md')
+    check('디코딩 손상' not in rubric, 'decode_errors가 붙은 문서를 손상으로 보고 보류하게 함')
+    check('decode_errors' in rubric and 'CP949' in rubric, '다른 인코딩으로 다시 읽으라는 안내가 없음')
+
+
 # ---------------------------------------------------------------- RT-10 git
 @case('RT-10', 'doc', '스킬 문서가 git 저장소에서 봉투가 지워질 수 있음을 알리게 한다')
 def rt_10(tmp):
@@ -384,12 +401,11 @@ def rt_10(tmp):
 
 
 # ---------------------------------------------------------------- RT-11 설명문
-@case('RT-11a', 'doc', '설명문이 200자 이하이고 AI 산출물에 한정되지 않는다')
+@case('RT-11a', 'doc', '설명문이 200자 이하이고, "AI"라는 말이 없는 문서·노트 정리 요청에도 걸린다')
 def rt_11a(tmp):
     desc = description()
     check(len(desc) <= 200, f'설명문 {len(desc)}자')
-    check('문서' in desc and '노트' in desc, '설명문의 대상이 문서·노트 일반을 포함하지 않음')
-    check('clean-after' not in desc, '설명문이 설치되지 않았을 수 있는 다른 스킬을 가리킴')
+    check('문서' in desc and '노트' in desc, '설명문의 호출어에 문서·노트 정리가 없음')
 
 
 @case('RT-11b', 'doc', '트리거 평가에 "AI"라는 말이 없는 문서 정리 요청과 되돌리기 요청이 있다')
@@ -408,7 +424,8 @@ def rt_11c(tmp):
     desc = description()
     use, _, exclude = desc.rpartition('쓴다.')
     check(use and '삭제' not in exclude, '설명문의 제외 목록에 "삭제"가 있어 문서 삭제 요청이 다른 곳으로 간다')
-    check('복구 가능한 봉투' in desc, '설명문이 지우지 않고 복구 가능한 봉투로 옮긴다는 점을 말하지 않음')
+    check('지우는 대신' in desc and '복구 가능한' in desc and '봉투' in desc,
+          '설명문이 지우지 않고 복구 가능한 봉투로 옮긴다는 점을 말하지 않음')
     cases = json.loads(repo_file('evals/trigger-evals.json'))['cases']
     wants_delete = ('삭제', '지워', '버려', 'delete')
     asked = [c for c in cases if c.get('expected_skill') == 'clean-day'
@@ -428,7 +445,7 @@ def rt_12a(tmp):
 
 @case('RT-12b', 'doc', 'clean-after가 없을 때의 안내가 스킬 본문에 있다')
 def rt_12b(tmp):
-    lines = [line for line in text(SKILL / 'SKILL.md').splitlines() if 'clean-after' in line]
+    lines = [line for line in body().splitlines() if 'clean-after' in line]
     check(lines, 'clean-after 언급이 사라짐')
     check(all('설치' in line for line in lines), 'clean-after 언급에 미설치 시 안내가 없음')
 
@@ -447,11 +464,13 @@ def rt_13a(tmp):
     plan_path = plan(tmp, root, [entry(root, 'a.md')])
     subprocess.run([sys.executable, str(copy / 'scripts' / 'bag.py'), '--plan', str(plan_path)],
                    capture_output=True, env=env, timeout=60)
+    subprocess.run([sys.executable, str(copy / 'scripts' / 'library_plan.py'), '--help'],
+                   capture_output=True, env=env, timeout=60)
     check(out.exists(), '스캔이 실행되지 않음')
     check(not list(copy.rglob('*.pyc')), '스킬 폴더에 .pyc가 생김')
 
 
-@case('RT-13b', 'script', '격리 모드(python3 -I)에서도 두 스크립트가 실행된다')
+@case('RT-13b', 'script', '격리 모드(python3 -I)에서도 세 스크립트가 실행된다')
 def rt_13b(tmp):
     root = target(tmp)
     write(root, 'a.md')
@@ -459,6 +478,8 @@ def rt_13b(tmp):
     check(result.returncode == 0 and inventory, f'scan.py: {result.stderr.strip().splitlines()[-1:]}')
     dry = run(BAG, '--plan', plan(tmp, root, [entry(root, 'a.md')]), python_args=('-I', '-B'))
     check(dry.returncode == 0, f'bag.py: {dry.stderr.strip().splitlines()[-1:]}')
+    helper = run(LIB, '--help', python_args=('-I', '-B'))
+    check(helper.returncode == 0, f'library_plan.py: {helper.stderr.strip().splitlines()[-1:]}')
 
 
 # ---------------------------------------------------------------- RT-14 빈 파일
@@ -741,6 +762,112 @@ def rt_23b(tmp):
     skill = text(SKILL / 'SKILL.md')
     check('dry-run이 지원하지 않는 환경이라고 하면' not in skill and '지원하지 않는 환경이면' in skill,
           'SKILL.md가 미지원 환경 판단을 dry-run 결과에만 맡김(merge만 있는 계획은 승인 전에 dry-run을 하지 않음)')
+
+
+# ---------------------------------------------------------------- RT-25 Library 계약과 helper
+def _library(tmp):
+    """계약 문서대로 적은 최소 계획과 스냅샷. 봉투에 든 두 파일을 되돌리는 상황."""
+    source = {'id': 'folder-src', 'path': '/기획'}
+    bag = {'id': 'folder-bag', 'path': '/_cleanup-bags/run-001/archive/기획'}
+    rows = [{'library_file_id': f'lib-{n}', 'name': f'{n}.md', 'version': None, 'file_id': f'back-{n}'} for n in 'ab']
+    entries = [dict(row, source_folder=source, destination_folder=bag, bag='archive', read_status='full',
+                    reason='전문을 읽고 판정함', evidence=['전문 확인']) for row in rows]
+    path = Path(tmp) / 'library-plan.json'
+    path.write_text(json.dumps({'schema_version': 1, 'run_id': 'run-001', 'bag_root': '/_cleanup-bags/run-001',
+                                'entries': entries}, ensure_ascii=False), encoding='utf-8')
+    sealed = Path(tmp) / 'manifest.json'
+    result = run(LIB, '--seal', path, '--out', sealed)
+    check(result.returncode == 0, f'봉인 실패: {result.stderr.strip()}')
+    from datetime import datetime, timezone
+    owned = {'access_basis': 'owned_library_listing', 'is_shared': False}
+    snapshot = {'schema_version': 1, 'captured_at': datetime.now(timezone.utc).isoformat(), 'uncertain_file_ids': [],
+                'manifest_receipt': {'library_file_id': 'lib-manifest', 'file_id': 'back-manifest',
+                                     'plan_sha256': json.loads(sealed.read_text(encoding='utf-8'))['plan_sha256']},
+                'files': [dict(row, parent=bag, provider='native', provenance='목록과 read', artifact_type='other', **owned)
+                          for row in rows],
+                'folders': [dict(source, listing_complete=True, children=[], **owned),
+                            dict(bag, listing_complete=True, **owned, children=[
+                                {'kind': 'file', 'name': row['name'], 'library_file_id': row['library_file_id']}
+                                for row in rows])]}
+    return sealed, snapshot
+
+
+def _library_run(tmp, sealed, snapshot, name):
+    path = Path(tmp) / f'{name}-snapshot.json'
+    path.write_text(json.dumps(snapshot, ensure_ascii=False), encoding='utf-8')
+    return run(LIB, '--plan', sealed, '--snapshot', path, '--direction', 'restore', '--out', Path(tmp) / f'{name}.json')
+
+
+@case('RT-25a', 'script', 'Library 계약에 적힌 필드와 값이 helper가 실제로 받는 것과 같다')
+def rt_25a(tmp):
+    contract = text(SKILL / 'references' / 'library-contract.md')
+    workflow = text(SKILL / 'references' / 'library-workflow.md')
+    sealed, snapshot = _library(tmp)
+    snapshot['folders'][0]['children'] = [{'kind': 'folder', 'name': '하위', 'id': 'folder-sub'}]
+    result = _library_run(tmp, sealed, snapshot, 'with-subfolder')
+    check(result.returncode == 0, f'하위 폴더가 있는 스냅샷이 거부됨: {result.stderr.strip()}')
+    children = [line for line in contract.splitlines() if line.startswith('children은')]
+    check(children and '`id`' in children[0], '하위 폴더 항목에 id가 필요하다는 말이 없음(문서대로 쓰면 helper가 거부한다)')
+    source = text(LIB)
+    accepted = re.findall(r"'([a-z_]+)'", re.search(r'ARTIFACTS = \{([^}]*)\}', source).group(1))
+    check(accepted and all(f'`{value}`' in contract for value in accepted), f'artifact_type의 허용값이 계약에 없음: {accepted}')
+    check('version_id' not in workflow, '계획이 거부하는 version_id를 함께 적으라고 함')
+
+
+@case('RT-25b', 'script', '한 파일에 문제가 있어 Library 원복 요청이 만들어지지 않을 때, 나머지를 되돌리는 방법이 문서에 있다')
+def rt_25b(tmp):
+    sealed, snapshot = _library(tmp)
+    check(_library_run(tmp, sealed, snapshot, 'clean').returncode == 0, '문제없는 원복 요청이 만들어지지 않음')
+    snapshot['files'][1]['file_id'] = 'back-b-edited'
+    stopped = _library_run(tmp, sealed, snapshot, 'edited')
+    if stopped.returncode == 0:
+        return  # helper가 문제 항목만 빼고 만들어 주면 문서 안내는 필요 없다.
+    check(not (Path(tmp) / 'edited.json').exists(), '실패했는데 요청 파일이 남음')
+    check('요청을 하나도 만들지 않는다' in text(SKILL / 'references' / 'library-workflow.md'),
+          '한 파일 때문에 멈췄을 때 나머지를 되돌리는 방법이 없음')
+
+
+@case('RT-25c', 'doc', '맨 끝 절과 Library 절차가 본문 1~6절도 그대로 지키게 하고, 보호 대상을 직접 거르게 한다')
+def rt_25c(tmp):
+    last = body().split('\n## ')[-1]
+    workflow = text(SKILL / 'references' / 'library-workflow.md')
+    check('1~6절을 그대로' in last and '1~6절을 그대로' in workflow, 'Library에서도 지킬 절이 분명하지 않음')
+    check('보호 대상을 대신 걸러 주지 않는다' in workflow, 'helper가 보호 대상을 막지 않는다는 말이 없음')
+
+
+# ---------------------------------------------------------------- 기획 의도 (저장소 루트 AGENTS.md와 짝)
+@case('INTENT-a', 'doc', '설명문이 원래 정체성을 말한다: 날 잡고, 쌓인 AI 자료, 읽고 건지기, 승인 뒤 분리수거 봉투')
+def intent_a(tmp):
+    desc = description()
+    for word in ('날 잡고', '쌓인 AI', '읽', '건지', '승인', '분리수거 봉투', '대청소'):
+        check(word in desc, f'설명문에 "{word}"가 없음')
+    check('Library' not in desc.split('. ')[0], '설명문 첫 문장이 폴더 대청소가 아니라 Library를 앞세움')
+
+
+@case('INTENT-b', 'doc', 'SKILL.md 본문은 폴더 대청소 한 흐름이고, 다른 원본은 맨 끝 절에서만 안내한다')
+def intent_b(tmp):
+    *main, last = body().split('\n## ')
+    mixed = [s.splitlines()[0] for s in main if 'Library' in s]
+    check(not mixed, f'본 절차에 Library 분기가 섞임: {mixed}')
+    check('library-workflow.md' in last, '맨 끝 절에 Library 확장 안내가 없음')
+
+
+@case('INTENT-c', 'doc', '표시 문구와 README 첫 화면이 설명문과 같은 정체성을 말한다')
+def intent_c(tmp):
+    shown = text(SKILL / 'agents' / 'openai.yaml')
+    check('AI 자료' in shown and '날 잡고' in shown and 'Library' not in shown, 'openai.yaml이 설명문과 다른 대상을 말함')
+    first = repo_file('README.md').split('\n## ', 1)[0]
+    check('AI 자료' in first and '날 잡고' in first and 'Library' not in first, 'README 첫 화면이 설명문과 다른 대상을 말함')
+
+
+@case('INTENT-d', 'doc', 'SKILL.md가 함께 설치되는 파일만 가리킨다')
+def intent_d(tmp):
+    links = re.findall(r'\]\(([^)#]+)', body())
+    check(links, 'SKILL.md가 참고 문서를 하나도 가리키지 않음')
+    for link in links:
+        check((SKILL / link).is_file(), f'{link}이 스킬 폴더에 없음')
+    for word in ('README', 'evals', 'snippets', 'tests'):
+        check(word not in body(), f'설치되지 않는 {word}를 가리킴')
 
 
 # ---------------------------------------------------------------- 분량 한도

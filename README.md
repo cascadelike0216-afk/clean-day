@@ -127,7 +127,7 @@ git 저장소에서는 옮긴 파일이 git에 삭제로 보이고, `_cleanup-ba
 
 ## 확장: ChatGPT Work Library의 원본
 
-기본 대상은 로컬 폴더와 저장소입니다. ChatGPT Work에 Library 연결 기능이 있으면, 같은 판정 기준과 승인 순서로 Library에 **저장된 원본 파일**도 봉투로 옮기고 되돌릴 수 있습니다. Library 도구가 없는 환경에서는 진단·계획까지만 합니다.
+기본 대상은 로컬 폴더와 저장소입니다. ChatGPT Work에 Library 연결 기능이 있으면, 같은 판정 기준과 승인 순서로 Library에 **저장된 원본 파일**도 봉투로 옮기고 되돌릴 수 있습니다. Library 도구가 없는 환경에서는 진단·계획까지만 합니다. 실제 Library에서는 시험용 파일 한 개를 옮기고 되돌리는 것까지만 확인했습니다.
 
 ```text
 @clean-day Library의 [폴더명]을 읽고 먼저 정리 계획을 보여 주세요.
