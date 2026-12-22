@@ -37,7 +37,7 @@ Library 모드는 연결된 Library 도구로 원본 파일의 위치만 바꾼�
 
 1. 새 통합 문서가 있으면 승인된 내용으로 새 Library 파일을 만들고 실제 반환 ID·이름·경로·backing ID를 기록하라. 원본을 덮어쓰지 말라.
 2. 회수표와 실제 저장된 통합 내용을 대조하라. `merge` 대상의 고유 정보가 누락됐으면 이동을 보류하라.
-3. 소유한 비공개 위치에 `_cleanup-bags/<고유 실행 ID>/{merge,archive,trash}`와 장부 폴더를 만든다. `trash`는 Library 휴지통이 아니라 봉투 안의 일반 폴더다. 기존 실행 폴더를 재사용하지 말라.
+3. 소유한 비공개 위치에 `_cleanup-bags/<고유 실행 ID>/{merge,archive,trash}`와 장부 폴더를 만든다. 실행 ID는 영문이나 숫자로 시작하고 영문·숫자·`_`·`-`만 80자까지 쓴다. `trash`는 Library 휴지통이 아니라 봉투 안의 일반 폴더다. 기존 실행 폴더를 재사용하지 말라.
 4. 원래 부모의 전체 Library 경로를 봉투 아래 그대로 보존하라. 원래 폴더에 동명 파일·폴더가 겹치거나 목적지 충돌이 있으면 보류하라. 이 helper는 파일 ID별 추가 하위 폴더나 자동 이름 변경으로 충돌을 해소하지 않는다.
 5. 폴더 생성은 `manage_library`의 `create_folder`를 사용하고 반환된 `directory_id`만 이동 목적지에 사용하라.
 6. [Library 실행 계약](library-contract.md)에 따라 계획을 검증하라. `scripts/library_plan.py`는 검증·요청 생성 보조이며 Library에 직접 연결하거나 파일을 이동하는 프로그램이 아니다.

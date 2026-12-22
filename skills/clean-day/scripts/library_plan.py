@@ -303,6 +303,8 @@ def build_operations(manifest, snapshot, direction, now=None):
             kept = files.get(entry['retained']['library_file_id'])
             if kept is None:
                 raise Invalid('Fresh metadata for retained content is missing')
+            if '_cleanup-bags' in PurePosixPath(kept['parent']['path']).parts:
+                raise Invalid('Retained content must be outside cleanup bags')
             _same_content(entry['retained'], kept)
         destination = folders[_folder_key(end)]
         if any(_fold_name(child['name']) == _fold_name(entry['name']) for child in destination['children']):

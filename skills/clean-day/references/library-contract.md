@@ -56,8 +56,9 @@ Python은 네트워크 요청·로그인·Library 변경을 하지 않는다. �
 
 봉투에는 원래 부모의 전체 Library 경로를 붙여 동명 파일의 경로를 구분한다.
 같은 부모 아래에 같은 이름이 여러 개이면 기존 이름을 자동 변경하지 말고 보류한다.
-`merge`에는 `retained`로 실제 보존 파일의 Library ID·현재 backing ID·숫자 버전(없으면 null)을 추가한다.
-보존 파일은 이미 저장·검수됐고 원본 이동 목록에 포함되지 않아야 한다. 원본을 덮어쓰지 않는다.
+`merge`에는 `retained`로 실제 보존 파일의 Library ID·현재 backing ID·숫자 버전(없으면 null)을 추가한다. 남기는 사본이 있는 `archive`·`trash`에도 로컬 계획의 `retained_at` 대신 `retained`를 쓴다.
+보존 파일은 이미 저장·검수됐고, 정리 봉투 밖에 있으며, 원본 이동 목록에 포함되지 않아야 한다. 원본을 덮어쓰지 않는다.
+`sha256`은 선택 필드다. 계획에 넣었으면 스냅샷의 같은 파일에도 지금 잰 값을 넣는다. 빠지면 내용이 바뀐 것으로 보고 거부된다.
 
 ```sh
 python3 "<skill_dir>/scripts/library_plan.py" --seal plan.json --out manifest.json
@@ -71,6 +72,7 @@ manifest는 이동 대상으로 삼지 않는다. manifest의 체크섬은 전�
 
 `schema_version:1`, UTC ISO `captured_at`, `manifest_receipt`, `uncertain_file_ids`, `files`, `folders`를 포함한다.
 `manifest_receipt`는 실제 저장 성공 응답의 `library_file_id`, `file_id`와 봉인된 `plan_sha256`를 담는다.
+`files`에는 계획의 파일과 `retained` 파일만, `folders`에는 그 파일들이 지금 있는 폴더와 계획의 원래·목적지 폴더를 적는다. 그 밖의 파일은 폴더의 `children`에만 적는다. 옮기지 않는 보호 파일이라도 `files`에 있으면 전체가 거부된다.
 파일은 위 정규화 필드와 현재 `parent:{id,path}`, `artifact_type`을 포함한다. `artifact_type`은 `other`(일반 문서)·`report`·`sheet`·`slides`·`image`·`image_gen` 중 하나이고, 그 밖의 값은 보호 항목으로 거부된다.
 폴더는 `id`, `path`, `access_basis`, `is_shared`, `listing_complete`, `children`을 포함한다.
 children은 직접 자식의 `kind`, `name`과 ID(파일은 `library_file_id`, 폴더는 `id`)를 기록한다.
@@ -83,7 +85,7 @@ python3 "<skill_dir>/scripts/library_plan.py" --plan manifest.json --snapshot sn
 ```
 
 helper는 현재 원본 ID·콘텐츠 식별자·이름·위치, 폴더 동일성, 목적지 이름 충돌, 보존 파일, 스냅샷 신선도를 확인한다.
-오래된 스냅샷은 새 목록으로 갱신한다. 승인받은 계획의 내용이 변하면 해당 변경만 다시 확인한다.
+`captured_at`에서 5분이 지난 스냅샷은 거부되므로 새 목록으로 갱신한다. 승인받은 계획의 내용이 변하면 해당 변경만 다시 확인한다.
 
 ## 실행과 결과
 
