@@ -76,7 +76,7 @@ merged, archived, or bagged, and wait for my approval before moving files into c
 
 - 파일명·수정일·AI 같은 문체만으로 버릴 자료를 정하지 않습니다.
 - 실패한 분석이나 반례도 재현과 재작업 방지에 유용하면 보존합니다.
-- 읽지 못한 PDF·이미지·표와 불확실한 자료는 `미검토`로 남기고 이동 계획에서 제외합니다.
+- 읽지 못한 PDF·이미지·표와 충돌·의존성이 풀리지 않은 자료만 `미검토`로 남기고 이동 계획에서 제외합니다.
 
 단순한 세션 인계, 일반 요약, 신규 문서 작성, 코드 리팩터링에는 자동 발동하지 않습니다.
 현재 대화와 직접 관련된 소수 자료의 맥락만 정리하려면 별도 스킬인 **[clean-after · 뒷정리](https://github.com/cascadelike0216-afk/clean-after)**를 사용합니다.
@@ -92,36 +92,6 @@ merged, archived, or bagged, and wait for my approval before moving files into c
 봉투 경로는 `<target>/_cleanup-bags/<실행 ID>/<bag>/<원래 상대경로>`입니다.
 동명 파일도 원래 상대경로로 구분합니다. 첫 이동 전에 `manifest.json`을 만들고, 파일별 이동 기록을 남깁니다.
 **스킬과 스크립트는 영구 삭제나 봉투 비우기를 수행하지 않습니다.**
-
-## ChatGPT Work에서 Library 원본 정리
-
-Work에 이 스킬과 Library 연결 기능이 있으면 **저장된 원본 파일**을 직접 정리하고 원래 위치로 복구할 수 있습니다.
-새 플러그인이나 API 키를 만들 필요는 없습니다. 사용하는 환경에 Library 도구가 없으면 이 경로는 실행하지 않습니다.
-
-```text
-@clean-day Library의 [폴더명]을 읽고 먼저 정리 계획을 보여 주세요.
-쓸 만한 내용을 보존하고, 승인한 원본만 복구 가능한 봉투로 이동해 주세요.
-```
-
-- 위치를 지정하지 않은 Work 파일 요청은 Library에서 시작합니다. 명시한 로컬·Git 폴더는 기존 Python 경로를 사용합니다.
-- 같은 Library 파일 ID와 이름·내용을 유지하며 `merge`, `archive`, `trash`라는 일반 폴더로 옮깁니다.
-- 첫 이동 전에 원래 부모와 파일 ID·현재 내용 식별자·목적지를 담은 원복 장부를 Library에 저장합니다.
-- 한 파일씩 이동하고 실제 결과를 확인합니다. 응답은 성공했지만 목록 반영이 늦으면 재이동하지 않고 검증을 기다립니다.
-- 공유받은 자료, 외부 드라이브 자료, Site, 보호된 Deep Research 보고서는 이 경로의 자동 이동에서 제외합니다.
-- 원래 위치에 동명 파일이 생기거나 내용·위치가 바뀌면 덮어쓰지 않고 중단합니다.
-
-복구할 때는 다음처럼 요청합니다.
-
-```text
-@clean-day [정리 실행명 또는 manifest 파일]을 기준으로
-Library 원본을 원래 폴더로 복구해 주세요.
-```
-
-복구는 같은 파일을 원래 위치로 옮기는 기능입니다. 과거 내용 버전으로 되돌리거나 원본을 새 파일로 재업로드하지 않습니다.
-새 통합 문서·실행 기록·빈 폴더는 자동으로 삭제하지 않습니다.
-Library move에는 여러 파일의 원자적 처리나 조건부 버전 잠금이 없으므로, 정리 중 같은 자료를 다른 곳에서 편집하지 않도록 합니다.
-
-[Library 작업 절차](skills/clean-day/references/library-workflow.md)와 [실행 계약](skills/clean-day/references/library-contract.md)에 상세 기준이 있습니다.
 
 ## 실행과 복구
 
@@ -154,6 +124,21 @@ python3 skills/clean-day/scripts/bag.py --restore <bag_run_dir>/manifest.json
 git 저장소에서는 옮긴 파일이 git에 삭제로 보이고, `_cleanup-bags/`는 미추적 폴더라 `git clean -fd`에 지워질 수 있습니다.
 정리 중 다른 프로그램의 대상 파일 편집·동기화는 멈춰야 합니다.
 디스크 고장이나 적대적인 동시 변경까지 보장하는 백업 제품은 아닙니다.
+
+## 확장: ChatGPT Work Library의 원본
+
+기본 대상은 로컬 폴더와 저장소입니다. ChatGPT Work에 Library 연결 기능이 있으면, 같은 판정 기준과 승인 순서로 Library에 **저장된 원본 파일**도 봉투로 옮기고 되돌릴 수 있습니다. Library 도구가 없는 환경에서는 진단·계획까지만 합니다.
+
+```text
+@clean-day Library의 [폴더명]을 읽고 먼저 정리 계획을 보여 주세요.
+```
+
+```text
+@clean-day [정리 실행명 또는 manifest 파일]을 기준으로 Library 원본을 원래 폴더로 복구해 주세요.
+```
+
+공유받은 자료, 외부 드라이브 자료, Site, 보호된 Deep Research 보고서는 옮기지 않습니다. 정리하는 동안에는 같은 자료를 다른 곳에서 편집하지 마세요.
+자세한 기준은 [Library 작업 절차](skills/clean-day/references/library-workflow.md)와 [Library 실행 계약](skills/clean-day/references/library-contract.md)에 있습니다.
 
 ## 검수
 
