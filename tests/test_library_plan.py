@@ -380,6 +380,16 @@ class LibraryPlanTests(unittest.TestCase):
         self.snapshot['files'].pop()
         self.assert_rejected()
 
+    def test_retained_content_inside_a_cleanup_bag_blocks_apply(self):
+        retained = self.add_retained()
+        self.assertEqual(len(operations(self.build())), 1)
+        old_bag = {'id': 'folder-old-bag', 'path': '/_cleanup-bags/earlier-run/trash'}
+        retained['parent'] = old_bag
+        self.snapshot['folders'][0]['children'].pop()
+        self.snapshot['folders'].append(self.folder(old_bag, [retained]))
+        with self.assertRaisesRegex(ValueError, 'outside cleanup bags'):
+            self.build()
+
     def test_retained_content_cannot_itself_be_a_cleanup_source(self):
         retained = self.add_retained()
         second = copy.deepcopy(self.entry)
